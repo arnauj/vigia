@@ -744,6 +744,122 @@
     }
     .attach-chip-remove:hover { color: var(--red); }
 
+    /* ── Chat con un alumno (ventana flotante, no modal) ── */
+    #chat-panel {
+      display: none; position: fixed; right: 20px; bottom: 20px; z-index: 900;
+      width: min(460px, calc(100vw - 40px)); height: min(620px, calc(100vh - 40px));
+      background: var(--card-bg); border: 1px solid var(--card-border);
+      border-radius: 12px; box-shadow: var(--shadow);
+      flex-direction: column; overflow: hidden;
+    }
+    #chat-panel.show { display: flex; }
+    #chat-header {
+      display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+      border-bottom: 1px solid var(--card-border); background: var(--well);
+    }
+    #chat-header .chat-title { flex: 1; min-width: 0; }
+    #chat-name {
+      font-size: 14px; font-weight: 600; color: var(--text);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #chat-state { font-size: 11px; color: var(--muted); }
+    #chat-state.off { color: var(--red); }
+    #chat-header button {
+      background: none; border: none; color: var(--muted); cursor: pointer;
+      padding: 5px; border-radius: 6px; display: inline-flex;
+    }
+    #chat-header button svg { width: 16px; height: 16px; }
+    #chat-header button:hover { color: var(--text); background: var(--card-bg-2); }
+    #chat-msgs {
+      flex: 1; overflow-y: auto; padding: 12px; display: flex;
+      flex-direction: column; gap: 10px; background: var(--bg-soft);
+    }
+    .chat-empty { margin: auto; color: var(--faint); font-size: 13px; text-align: center; }
+    .chat-msg { max-width: 88%; display: flex; flex-direction: column; gap: 3px; }
+    .chat-msg.prof { align-self: flex-end; align-items: flex-end; }
+    .chat-msg.alumno { align-self: flex-start; align-items: flex-start; }
+    .chat-meta { font-size: 10.5px; color: var(--faint); padding: 0 4px; }
+    .chat-bubble {
+      padding: 8px 12px; border-radius: 12px; font-size: 13.5px; line-height: 1.5;
+      color: var(--text); background: var(--card-bg-2);
+      border: 1px solid var(--card-border); overflow-wrap: anywhere; max-width: 100%;
+    }
+    .chat-msg.prof .chat-bubble { background: var(--accent-soft); border-color: transparent; }
+    .chat-bubble p { margin: 0 0 4px; }
+    .chat-bubble p:last-child { margin-bottom: 0; }
+    .chat-bubble ul, .chat-bubble ol { padding-left: 20px; margin: 2px 0; }
+    .chat-bubble a { color: var(--accent); }
+    .chat-bubble code, #chat-input code {
+      font-family: var(--font-mono); font-size: 12.5px;
+      background: var(--code-bg); color: var(--code-out);
+      padding: 1px 5px; border-radius: 4px;
+    }
+    .chat-bubble pre, #chat-input pre {
+      position: relative; margin: 6px 0; padding: 10px 12px; border-radius: 8px;
+      background: var(--code-bg); color: var(--code-out);
+      font-family: var(--font-mono); font-size: 12.5px; line-height: 1.45;
+      white-space: pre-wrap; overflow-x: auto; tab-size: 4;
+      border: 1px solid var(--card-border);
+    }
+    .chat-bubble pre code, #chat-input pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
+    .chat-copy {
+      position: absolute; top: 4px; right: 4px; font-size: 10.5px;
+      background: var(--card-bg-2); color: var(--muted);
+      border: 1px solid var(--card-border); border-radius: 5px;
+      padding: 1px 7px; cursor: pointer; opacity: 0; transition: opacity .15s;
+      font-family: inherit;
+    }
+    .chat-bubble pre:hover .chat-copy { opacity: 1; }
+    .chat-copy:hover { color: var(--text); }
+    .chat-files { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; }
+    .chat-file {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 12px;
+      color: var(--text); background: var(--card-bg); text-decoration: none;
+      border: 1px solid var(--card-border); border-radius: 8px; padding: 5px 10px;
+    }
+    a.chat-file:hover { border-color: var(--accent); color: var(--accent); }
+    .chat-file svg { width: 14px; height: 14px; flex-shrink: 0; }
+    .chat-file small { color: var(--faint); }
+    .chat-file.expired { color: var(--faint); }
+    .chat-img { max-width: 220px; max-height: 160px; border-radius: 8px; display: block; cursor: zoom-in; }
+    #chat-toolbar {
+      display: flex; align-items: center; gap: 2px; flex-wrap: wrap;
+      padding: 5px 8px; border-top: 1px solid var(--card-border); background: var(--well);
+    }
+    #chat-toolbar .tb-btn { padding: 3px 7px; min-width: 26px; }
+    #chat-input {
+      min-height: 44px; max-height: 180px; overflow-y: auto; outline: none;
+      padding: 9px 12px; font-size: 13.5px; line-height: 1.5;
+      color: var(--text); background: var(--field-bg); tab-size: 4;
+    }
+    #chat-input:empty::before { content: attr(data-placeholder); color: var(--faint); pointer-events: none; }
+    #chat-input ul, #chat-input ol { padding-left: 20px; margin: 2px 0; }
+    #chat-input a { color: var(--accent); }
+    #chat-input pre { margin: 4px 0; }
+    #chat-panel.dragover #chat-input { outline: 2px dashed var(--accent); outline-offset: -4px; }
+    #chat-attach { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px; }
+    #chat-attach:not(:empty) { padding: 6px 10px 0; background: var(--field-bg); }
+    #chat-footer {
+      display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+      border-top: 1px solid var(--card-border); background: var(--well);
+    }
+    #chat-footer .chat-hint { flex: 1; font-size: 11px; color: var(--faint); }
+    #chat-send {
+      background: var(--accent-fill); color: var(--on-accent); border: none;
+      border-radius: 8px; padding: 6px 14px; font-size: 13px; font-weight: 600;
+      cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+    }
+    #chat-send svg { width: 14px; height: 14px; }
+    #chat-send:disabled { opacity: .5; cursor: default; }
+    .chat-badge {
+      display: none; align-items: center; gap: 3px; flex-shrink: 0;
+      background: var(--accent-fill); color: var(--on-accent);
+      border: none; border-radius: 10px; padding: 1px 7px;
+      font-size: 11px; font-weight: 700; cursor: pointer; line-height: 1.4;
+    }
+    .chat-badge.show { display: inline-flex; }
+    .chat-badge svg { width: 11px; height: 11px; }
+
     /* Mini modal hipervínculo */
     #link-overlay {
       display: none; position: fixed; inset: 0;
@@ -812,73 +928,51 @@
       border-color: var(--accent);
       color: var(--accent);
     }
-    #liveview-toolbar {
-      display: none;
-      align-items: center;
-      gap: 8px;
-      width: 100%;
-      padding: 8px 10px;
-      border: 1px solid var(--card-border);
-      border-radius: 10px;
-      background: var(--well);
-      flex-wrap: wrap;
+    /* ── Pizarra: dock de herramientas flotante (sobre la vista en directo) ── */
+    #pz-dock {
+      position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+      z-index: 60; display: none; flex-direction: column; align-items: center; gap: 6px;
+      padding: 8px 6px; border-radius: 14px;
+      background: var(--card-bg); border: 1px solid var(--card-border);
+      box-shadow: var(--shadow); max-height: calc(100% - 24px); overflow-y: auto;
+      cursor: default;
     }
-    #liveview-toolbar.show { display: flex; }
-    #liveview-header .lv-tool-btn {
-      background: var(--card-bg);
-      border: 1px solid var(--card-border);
-      color: var(--text-2);
-      border-radius: 8px;
-      padding: 5px 10px;
-      font-size: 12px;
-      cursor: pointer;
-      transition: border-color .15s, color .15s, background .15s;
-      line-height: 1.2;
+    #pz-dock.show { display: flex; }
+    .pz-group { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+    .pz-colors { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+    .pz-sep { width: 26px; height: 1px; background: var(--card-border); flex-shrink: 0; }
+    .pz-btn {
+      width: 34px; height: 34px; border-radius: 9px; border: 1px solid transparent;
+      background: none; color: var(--text-2); cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center;
+      transition: background .12s, color .12s, border-color .12s;
     }
-    #liveview-header .lv-tool-btn:hover { border-color: var(--accent); color: var(--accent); }
-    #liveview-header .lv-tool-btn.active {
-      background: var(--accent-soft);
-      color: var(--accent);
-      border-color: var(--accent);
+    .pz-btn svg { width: 17px; height: 17px; }
+    .pz-btn:hover { background: var(--card-bg-2); color: var(--text); }
+    .pz-btn.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+    .pz-btn.danger:hover { background: var(--red-soft); color: var(--red); }
+    /* El color de cada muestra es CONTENIDO (lo que se pinta), no del tema. */
+    .pz-color {
+      width: 18px; height: 18px; border-radius: 50%; padding: 0; cursor: pointer;
+      background: var(--c); border: 2px solid var(--card-border);
+      box-shadow: inset 0 0 0 1px rgba(0,0,0,.25);
     }
-    .lv-tool-label {
-      color: var(--muted);
-      font-size: 12px;
-      font-weight: 600;
-      margin-left: 4px;
+    .pz-color.active { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .pz-custom {
+      position: relative; overflow: hidden; display: inline-block;
+      background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
     }
-    #lv-overlay-color {
-      width: 36px;
-      height: 30px;
-      border: 1px solid var(--card-border);
-      border-radius: 8px;
-      background: var(--field-bg);
-      cursor: pointer;
-      padding: 0;
+    .pz-custom input { position: absolute; inset: -6px; opacity: 0; cursor: pointer; }
+    .pz-size {
+      width: 34px; height: 24px; border-radius: 8px; border: 1px solid transparent;
+      background: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
     }
-    #lv-overlay-size {
-      width: 110px;
-      accent-color: var(--accent);
-    }
-    #lv-overlay-size-val {
-      color: var(--text);
-      font-family: var(--font-mono);
-      font-size: 12px;
-      min-width: 24px;
-      text-align: right;
-    }
-    #lv-overlay-text {
-      background: var(--field-bg);
-      border: 1px solid var(--border-strong);
-      color: var(--text);
-      border-radius: 8px;
-      padding: 5px 9px;
-      font-size: 13px;
-      min-width: 180px;
-      outline: none;
-      display: none;
-    }
-    #lv-overlay-text:focus { border-color: var(--accent); }
+    .pz-size span { width: var(--s); height: var(--s); border-radius: 50%; background: var(--text-2); }
+    .pz-size:hover { background: var(--card-bg-2); }
+    .pz-size.active { border-color: var(--accent); background: var(--accent-soft); }
+    .pz-size.active span { background: var(--accent); }
+    #liveview-body.overlay-draw-mode[data-pz-tool="text"] { cursor: text; }
+    #liveview-body.overlay-draw-mode[data-pz-tool="laser"] { cursor: none; }
     /* Texto que se escribe SOBRE la pantalla del alumno: color de contenido */
     #lv-floating-text {
       position: absolute;
@@ -1429,6 +1523,7 @@
 
 <!-- ── Menú «más acciones» de una tarjeta ── -->
 <div id="card-menu" role="menu">
+  <button type="button" role="menuitem" data-accion="chat"><i data-lucide="message-circle"></i> Abrir chat</button>
   <button type="button" role="menuitem" data-accion="mensaje"><i data-lucide="mail"></i> Enviar mensaje</button>
   <button type="button" role="menuitem" data-accion="terminal"><i data-lucide="terminal"></i> Ejecutar comando</button>
   <button type="button" role="menuitem" data-accion="renombrar"><i data-lucide="pencil"></i> Cambiar el nombre</button>
@@ -2014,6 +2109,8 @@ function renderCard(sid) {
       <div class="card-header">
         <span class="status-dot"></span>
         <span class="card-name" title="${escHtml(s.name)}">${escHtml(s.name)}</span>
+        <button class="chat-badge" id="chat-badge-${sid}" title="Mensajes nuevos en el chat"
+                onclick="event.stopPropagation(); abrirChat('${sid}')"><i data-lucide="message-circle"></i><span></span></button>
         <button class="rename-btn" title="Cambiar el nombre"
                 onclick="event.stopPropagation(); renombrarEnTarjeta('${sid}')"><i data-lucide="pencil"></i></button>
       </div>
@@ -2030,7 +2127,7 @@ function renderCard(sid) {
               title="Bloquear pantalla" aria-label="Bloquear pantalla"
               onclick="event.stopPropagation(); toggleLock('${sid}')"><i data-lucide="lock"></i></button>
       <button class="card-act more-btn"
-              title="Más: mensaje, comando, nombre, apagar" aria-label="Más acciones" aria-haspopup="menu"
+              title="Más: chat, mensaje, comando, nombre, apagar" aria-label="Más acciones" aria-haspopup="menu"
               onclick="event.stopPropagation(); abrirMenuTarjeta('${sid}', this)"><i data-lucide="ellipsis"></i></button>
     </div>`;
   div.addEventListener('click', () => {
@@ -2099,6 +2196,7 @@ document.getElementById('card-menu').addEventListener('click', e => {
   if (!boton || !sid) return;
   cerrarMenuTarjeta();
   ({
+    chat:      () => abrirChat(sid),
     mensaje:   () => abrirMsgInd(sid),
     terminal:  () => abrirTerminal(sid),
     renombrar: () => renombrarEnTarjeta(sid),
@@ -2605,7 +2703,6 @@ let _overlayDrawMode = false;
 let _overlayTool = 'brush';
 let _overlayColor = '#ff3b30';
 let _overlaySize = 6;
-let _overlayText = '';
 let _overlayLastPoint = null;
 let _overlayCtx = null;
 const _STUN = [];  // candidatos locales: conectar en el aula sin esperar a Internet
@@ -2624,116 +2721,372 @@ function _resizeOverlayCanvas() {
   canvas.width  = Math.round(r.width)  || 1;
   canvas.height = Math.round(r.height) || 1;
   _overlayCtx = canvas.getContext('2d');
+  if (_pzItems.length) requestAnimationFrame(_pzRedibujar);
 }
 
-function _canvasCoords(x, y) {
-  // Usar el mismo elemento de referencia que _traducirCoords para coherencia.
-  const el   = _webrtcActivo
-    ? document.getElementById('liveview-video')
-    : document.getElementById('liveview-img');
-  const body = document.getElementById('liveview-body');
-  const r    = el.getBoundingClientRect();
-  const br   = body.getBoundingClientRect();
-  // Calcular área de contenido con corrección letterbox/pillarbox (igual que _traducirCoords).
-  const contentAR = _liveOrigW / _liveOrigH;
-  const boxAR     = r.width / r.height;
+// Área real (en px de pantalla) que ocupa la imagen del alumno dentro del
+// elemento visible. object-fit:contain la centra con bandas negras según la
+// relación de aspecto INTRÍNSECA del medio (videoWidth/naturalWidth), que es la
+// que hay que usar: screen_info puede llegar tarde o no coincidir con lo que se
+// pinta, y el elemento oculto (vídeo/imagen) mide 0×0.
+function _areaContenido() {
+  const vid = document.getElementById('liveview-video');
+  const img = document.getElementById('liveview-img');
+  const vidVisible = vid.style.display !== 'none' && vid.offsetWidth > 0;
+  const imgVisible = img.style.display !== 'none' && img.offsetWidth > 0;
+  const el = (_webrtcActivo && vidVisible) || !imgVisible ? vid : img;
+  const r  = el.getBoundingClientRect();
+  let iw = el === vid ? vid.videoWidth  : img.naturalWidth;
+  let ih = el === vid ? vid.videoHeight : img.naturalHeight;
+  if (!iw || !ih) { iw = _liveOrigW; ih = _liveOrigH; }
+  const contentAR = iw / ih;
+  const boxAR     = r.width / (r.height || 1);
   let cw, ch, cx, cy;
   if (boxAR > contentAR) {
+    // Caja más ancha que el contenido: pillarboxing (barras laterales)
     ch = r.height; cw = ch * contentAR;
-    cx = (r.left - br.left) + (r.width - cw) / 2;
-    cy = (r.top  - br.top);
+    cx = r.left + (r.width - cw) / 2; cy = r.top;
   } else {
+    // Caja más alta que el contenido: letterboxing (barras arriba/abajo)
     cw = r.width; ch = cw / contentAR;
-    cx = (r.left - br.left);
-    cy = (r.top  - br.top) + (r.height - ch) / 2;
+    cx = r.left; cy = r.top + (r.height - ch) / 2;
   }
-  return { px: cx + x / _liveOrigW * cw, py: cy + y / _liveOrigH * ch };
+  return { cx, cy, cw: cw || 1, ch: ch || 1 };
 }
 
-function _localDraw(x0, y0, x1, y1, color, size) {
+// ── Pizarra: modelo y dibujo local ────────────────────────────────────────────
+// Todo se guarda en coordenadas NORMALIZADAS (0..1 de la pantalla del alumno):
+// el lienzo local se redibuja entero al cambiar de tamaño y el alumno las
+// convierte al tamaño real de su ventana (sin depender de la resolución del
+// vídeo). Cada trazo/forma lleva un id para poder deshacerlo.
+const _PZ_TOOLS = {
+  mouse:  { key: 'm', icon: 'mouse-pointer-2', label: 'Ratón: controlar el equipo' },
+  brush:  { key: 'p', icon: 'pen-line',        label: 'Pincel' },
+  marker: { key: 'h', icon: 'highlighter',     label: 'Rotulador (translúcido)' },
+  line:   { key: 'l', icon: 'minus',           label: 'Línea' },
+  arrow:  { key: 'a', icon: 'move-up-right',   label: 'Flecha' },
+  rect:   { key: 'r', icon: 'square',          label: 'Rectángulo' },
+  ellipse:{ key: 'e', icon: 'circle',          label: 'Elipse' },
+  text:   { key: 't', icon: 'type',            label: 'Texto: clic donde escribir' },
+  laser:  { key: 'x', icon: 'sparkles',        label: 'Puntero láser (se desvanece)' },
+};
+const _PZ_COLORES = ['#ff3b30', '#ff9500', '#ffd60a', '#34c759', '#0a84ff', '#bf5af2', '#111111', '#ffffff'];
+const _PZ_GROSORES = [3, 6, 12];
+let _pzItems = [];          // [{id, kind, pts:[[nx,ny]…] | n:[…], color, size, alpha, text}]
+let _pzActual = null;       // trazo/forma en curso
+let _pzLaser = [];          // [{nx, ny, t}] rastro local del láser
+let _pzLaserRAF = null;
+let _pzSeq = 0;
+const _pzId = () => `${Date.now().toString(36)}-${++_pzSeq}`;
+
+function _pzNorm(e) {
+  const a = _areaContenido();
+  return [Math.min(1, Math.max(0, (e.clientX - a.cx) / a.cw)),
+          Math.min(1, Math.max(0, (e.clientY - a.cy) / a.ch))];
+}
+function _pzPx(n) {
+  const body = document.getElementById('liveview-body').getBoundingClientRect();
+  const a = _areaContenido();
+  return [a.cx - body.left + n[0] * a.cw, a.cy - body.top + n[1] * a.ch];
+}
+// Grosor en px de la pantalla del alumno → px del lienzo local (proporcional).
+function _pzEscala() {
+  const a = _areaContenido();
+  return a.cw / (_liveOrigW || 1920);
+}
+
+function _pzTrazar(ctx, it) {
+  const k = _pzEscala();
+  ctx.save();
+  ctx.globalAlpha = it.alpha ?? 1;
+  ctx.strokeStyle = ctx.fillStyle = it.color;
+  ctx.lineWidth = Math.max(1, it.size * k);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  if (it.kind === 'stroke') {
+    const pts = it.pts.map(_pzPx);
+    ctx.beginPath();
+    ctx.moveTo(...pts[0]);
+    if (pts.length === 1) ctx.lineTo(pts[0][0] + .01, pts[0][1]);
+    for (const p of pts.slice(1)) ctx.lineTo(...p);
+    ctx.stroke();
+  } else if (it.kind === 'text') {
+    const [x, y] = _pzPx(it.n);
+    ctx.font = `bold ${Math.max(10, Math.max(14, it.size * 3) * k)}px "Segoe UI", sans-serif`;
+    ctx.textBaseline = 'top';
+    ctx.fillText(it.text, x, y);
+  } else {
+    const [x0, y0] = _pzPx(it.n.slice(0, 2));
+    const [x1, y1] = _pzPx(it.n.slice(2));
+    ctx.beginPath();
+    if (it.kind === 'rect') ctx.rect(x0, y0, x1 - x0, y1 - y0);
+    else if (it.kind === 'ellipse')
+      ctx.ellipse((x0 + x1) / 2, (y0 + y1) / 2, Math.abs(x1 - x0) / 2, Math.abs(y1 - y0) / 2, 0, 0, 2 * Math.PI);
+    else {
+      ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+      if (it.kind === 'arrow') {
+        const ang = Math.atan2(y1 - y0, x1 - x0);
+        const L = Math.max(12, ctx.lineWidth * 4);
+        ctx.moveTo(x1, y1); ctx.lineTo(x1 - L * Math.cos(ang - .45), y1 - L * Math.sin(ang - .45));
+        ctx.moveTo(x1, y1); ctx.lineTo(x1 - L * Math.cos(ang + .45), y1 - L * Math.sin(ang + .45));
+      }
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function _pzRedibujar() {
+  if (!_overlayEnabled) return;
   if (!_overlayCtx) _resizeOverlayCanvas();
-  if (!_overlayCtx) return;
-  const p0 = _canvasCoords(x0, y0);
-  const p1 = _canvasCoords(x1, y1);
-  _overlayCtx.beginPath();
-  _overlayCtx.moveTo(p0.px, p0.py);
-  _overlayCtx.lineTo(p1.px, p1.py);
-  _overlayCtx.strokeStyle = color;
-  _overlayCtx.lineWidth   = size;
-  _overlayCtx.lineCap     = 'round';
-  _overlayCtx.lineJoin    = 'round';
-  _overlayCtx.stroke();
+  const ctx = _overlayCtx;
+  if (!ctx) return;
+  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+  for (const it of _pzItems) _pzTrazar(ctx, it);
+  if (_pzActual) _pzTrazar(ctx, _pzActual);
+  // Láser: rastro que se desvanece en 0,8 s.
+  const ahora = performance.now();
+  _pzLaser = _pzLaser.filter(p => ahora - p.t < 800);
+  _pzLaser.forEach((p, i) => {
+    const vida = 1 - (ahora - p.t) / 800;
+    const [x, y] = _pzPx([p.nx, p.ny]);
+    ctx.save();
+    ctx.globalAlpha = vida;
+    ctx.fillStyle = '#ff2d55';
+    ctx.shadowColor = '#ff2d55'; ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.arc(x, y, (i === _pzLaser.length - 1 ? 7 : 4) * vida + 1, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.restore();
+  });
+  if (_pzLaser.length && !_pzLaserRAF)
+    _pzLaserRAF = requestAnimationFrame(() => { _pzLaserRAF = null; _pzRedibujar(); });
 }
 
-function _localText(x, y, text, color, size) {
-  if (!_overlayCtx) _resizeOverlayCanvas();
-  if (!_overlayCtx) return;
-  const p = _canvasCoords(x, y);
-  const fs = Math.max(14, size * 3);
-  _overlayCtx.font      = `bold ${fs}px "Segoe UI", sans-serif`;
-  _overlayCtx.fillStyle = color;
-  _overlayCtx.fillText(text, p.px, p.py);
-}
-
+// Compatibilidad con la API anterior (pizarra de dibujo libre).
 function _localClear() {
+  _pzItems = []; _pzActual = null; _pzLaser = [];
   const canvas = document.getElementById('liveview-canvas');
-  if (!canvas || !_overlayCtx) return;
-  _overlayCtx.clearRect(0, 0, canvas.width, canvas.height);
+  if (canvas && _overlayCtx) _overlayCtx.clearRect(0, 0, canvas.width, canvas.height);
 }
-// ─────────────────────────────────────────────────────────────────────────────
+
+// ── Pizarra: interacción ─────────────────────────────────────────────────────
+function _pzHerramienta(tool) {
+  if (!_PZ_TOOLS[tool]) return;
+  _ocultarTextoPizarra();
+  _overlayTool = tool;
+  _overlayDrawMode = tool !== 'mouse';
+  _pzActual = null;
+  _syncOverlayUi();
+  document.getElementById('liveview-overlay').focus();
+}
+
+function _pzInicio(e) {
+  const n = _pzNorm(e);
+  const tool = _overlayTool;
+  if (tool === 'text') { _mostrarTextoPizarra(e, n); return; }
+  if (tool === 'laser') { _pzLaserPunto(n); return; }
+  const base = { id: _pzId(), color: _overlayColor, size: _overlaySize };
+  if (tool === 'brush' || tool === 'marker') {
+    _pzActual = { ...base, kind: 'stroke', pts: [n],
+                  alpha: tool === 'marker' ? .35 : 1,
+                  size: tool === 'marker' ? _overlaySize * 3 : _overlaySize };
+    _pzEnviarSegmento(n, n);
+  } else {
+    _pzActual = { ...base, kind: tool, n: [...n, ...n] };
+  }
+  _pzRedibujar();
+}
+
+function _pzMover(e) {
+  const n = _pzNorm(e);
+  if (_overlayTool === 'laser') {
+    if (e.buttons & 1) _pzLaserPunto(n);
+    return;
+  }
+  if (!_pzActual || !(e.buttons & 1)) return;
+  if (_pzActual.kind === 'stroke') {
+    const ult = _pzActual.pts[_pzActual.pts.length - 1];
+    if (Math.hypot(n[0] - ult[0], n[1] - ult[1]) < 0.0015) return;
+    _pzActual.pts.push(n);
+    _pzEnviarSegmento(ult, n);
+  } else {
+    _pzActual.n = [_pzActual.n[0], _pzActual.n[1], ...n];
+  }
+  _pzRedibujar();
+}
+
+function _pizarraFin(e) {
+  if (!_pzActual) return;
+  const it = _pzActual;
+  _pzActual = null;
+  if (it.kind !== 'stroke') {
+    it.n = [it.n[0], it.n[1], ..._pzNorm(e)];
+    const [a, b, c, d] = it.n;
+    if (Math.hypot(c - a, d - b) < 0.003) { _pzRedibujar(); return; }   // clic sin arrastrar
+    _emitOverlay({ type: 'overlay_shape', id: it.id, shape: it.kind, n: it.n,
+                   color: it.color, size: it.size });
+  }
+  _pzItems.push(it);
+  _pzRedibujar();
+}
+
+function _pzEnviarSegmento(a, b) {
+  const it = _pzActual;
+  _emitOverlay({
+    type: 'overlay_draw', id: it.id, n: [...a, ...b],
+    // x/y en píxeles: clientes anteriores que no conocen «n».
+    x0: Math.round(a[0] * _liveOrigW), y0: Math.round(a[1] * _liveOrigH),
+    x1: Math.round(b[0] * _liveOrigW), y1: Math.round(b[1] * _liveOrigH),
+    color: it.color, size: it.size, alpha: it.alpha,
+  });
+}
+
+let _pzLaserUltimo = 0;
+function _pzLaserPunto(n) {
+  _pzLaser.push({ nx: n[0], ny: n[1], t: performance.now() });
+  _pzRedibujar();
+  const ahora = performance.now();
+  if (ahora - _pzLaserUltimo < 25) return;     // ≈ 40 puntos/s al alumno
+  _pzLaserUltimo = ahora;
+  _emitOverlay({ type: 'overlay_laser', n });
+}
+
+function pizarraDeshacer() {
+  const it = _pzItems.pop();
+  if (!it) return;
+  _emitOverlay({ type: 'overlay_undo', id: it.id });
+  _pzRedibujar();
+}
+
+function pizarraLimpiar() {
+  if (!_overlayEnabled) return;
+  _emitOverlay({ type: 'overlay_clear' });
+  _localClear();
+  _pzRedibujar();
+}
+
+// Texto: aparece un campo EN el punto donde se hace clic; Enter lo coloca.
+let _pzTextoEn = null;
+function _mostrarTextoPizarra(e, n) {
+  const ft = document.getElementById('lv-floating-text');
+  const body = document.getElementById('liveview-body').getBoundingClientRect();
+  _pzTextoEn = n;
+  ft.style.left = `${e.clientX - body.left}px`;
+  ft.style.top = `${e.clientY - body.top}px`;
+  ft.style.color = _overlayColor;
+  ft.style.borderColor = _overlayColor;
+  ft.style.fontSize = `${Math.max(14, Math.min(40, _overlaySize * 3 * _pzEscala()))}px`;
+  ft.value = '';
+  ft.style.display = 'block';
+  ft.focus();                       // síncrono: si no, lo primero que se teclea
+  setTimeout(() => ft.focus(), 0);  // se tomaba como atajo de la pizarra
+}
+function _ocultarTextoPizarra() {
+  const ft = document.getElementById('lv-floating-text');
+  if (ft) { ft.style.display = 'none'; ft.value = ''; }
+  _pzTextoEn = null;
+}
+function _colocarTextoPizarra() {
+  const ft = document.getElementById('lv-floating-text');
+  const text = ft.value.trim();
+  if (text && _pzTextoEn) {
+    const it = { id: _pzId(), kind: 'text', n: _pzTextoEn, text,
+                 color: _overlayColor, size: _overlaySize };
+    _pzItems.push(it);
+    _emitOverlay({ type: 'overlay_text', id: it.id, n: it.n, text,
+                   x: Math.round(it.n[0] * _liveOrigW), y: Math.round(it.n[1] * _liveOrigH),
+                   color: it.color, size: it.size });
+    _pzRedibujar();
+  }
+  _ocultarTextoPizarra();
+  document.getElementById('liveview-overlay').focus();
+}
+
+function _pintarDockPizarra() {
+  const dock = document.getElementById('pz-dock');
+  if (!dock || dock.dataset.listo) return;
+  dock.dataset.listo = '1';
+  const herr = Object.entries(_PZ_TOOLS).map(([id, t]) =>
+    `<button type="button" class="pz-btn" data-tool="${id}" title="${t.label} (${t.key.toUpperCase()})"><i data-lucide="${t.icon}"></i></button>`
+  ).join('');
+  const colores = _PZ_COLORES.map(c =>
+    `<button type="button" class="pz-color" data-color="${c}" style="--c:${c}" title="${c}"></button>`
+  ).join('') + `<label class="pz-color pz-custom" title="Otro color"><input type="color" id="pz-color-input" value="#ff3b30"></label>`;
+  const grosores = _PZ_GROSORES.map((g, i) =>
+    `<button type="button" class="pz-size" data-size="${g}" title="Grosor ${['fino', 'medio', 'grueso'][i]}"><span style="--s:${4 + i * 4}px"></span></button>`
+  ).join('');
+  dock.innerHTML = `
+    <div class="pz-group">${herr}</div>
+    <div class="pz-sep"></div>
+    <div class="pz-group pz-colors">${colores}</div>
+    <div class="pz-sep"></div>
+    <div class="pz-group">${grosores}</div>
+    <div class="pz-sep"></div>
+    <div class="pz-group">
+      <button type="button" class="pz-btn" onclick="pizarraDeshacer()" title="Deshacer (Ctrl+Z)"><i data-lucide="undo-2"></i></button>
+      <button type="button" class="pz-btn danger" onclick="pizarraLimpiar()" title="Borrar todo (Supr)"><i data-lucide="trash-2"></i></button>
+    </div>`;
+  dock.addEventListener('mousedown', e => e.stopPropagation());
+  dock.addEventListener('click', e => {
+    e.stopPropagation();
+    const t = e.target.closest('[data-tool]');
+    if (t) { _pzHerramienta(t.dataset.tool); return; }
+    const c = e.target.closest('[data-color]');
+    if (c) { _overlayColor = c.dataset.color; _syncOverlayUi(); document.getElementById('liveview-overlay').focus(); return; }
+    const s = e.target.closest('[data-size]');
+    if (s) { _overlaySize = Number(s.dataset.size); _syncOverlayUi(); document.getElementById('liveview-overlay').focus(); }
+  });
+  dock.querySelector('#pz-color-input').addEventListener('input', e => {
+    _overlayColor = e.target.value; _syncOverlayUi();
+  });
+  lucide.createIcons();
+}
 
 function _syncOverlayUi() {
   const overlayBtn = document.getElementById('lv-overlay-toggle');
-  const drawBtn = document.getElementById('lv-draw-toggle');
-  const toolbar = document.getElementById('liveview-toolbar');
   const body = document.getElementById('liveview-body');
-  const textInput = document.getElementById('lv-overlay-text');
-  const sizeVal = document.getElementById('lv-overlay-size-val');
-  const toolBrush = document.getElementById('lv-tool-brush');
-  const toolText = document.getElementById('lv-tool-text');
-
+  const dock = document.getElementById('pz-dock');
   if (overlayBtn) {
-    overlayBtn.innerHTML = `<i data-lucide="presentation" size="12"></i> Pizarra: ${_overlayEnabled ? 'ON' : 'OFF'}`;
     overlayBtn.classList.toggle('active', _overlayEnabled);
+    overlayBtn.title = _overlayEnabled
+      ? 'Quitar la pizarra de la pantalla del alumno'
+      : 'Dibujar y señalar sobre la pantalla del alumno';
+    const lbl = overlayBtn.querySelector('span');
+    if (lbl) lbl.textContent = _overlayEnabled ? 'Pizarra: ON' : 'Pizarra';
   }
-  if (drawBtn) {
-    drawBtn.innerHTML = `<i data-lucide="pencil" size="12"></i> Dibujar: ${_overlayDrawMode ? 'ON' : 'OFF'}`;
-    drawBtn.classList.toggle('active', _overlayDrawMode);
-    drawBtn.disabled = !_overlayEnabled;
-    drawBtn.style.opacity = _overlayEnabled ? '1' : '.5';
-    drawBtn.style.cursor = _overlayEnabled ? 'pointer' : 'not-allowed';
-  }
-  lucide.createIcons();
-  if (toolbar) {
-    const showTools = _liveviewMode === 'control' && _overlayEnabled;
-    toolbar.classList.toggle('show', showTools);
+  const showTools = _liveviewMode === 'control' && _overlayEnabled;
+  if (dock) {
+    if (showTools) _pintarDockPizarra();
+    dock.classList.toggle('show', showTools);
+    dock.querySelectorAll('[data-tool]').forEach(b =>
+      b.classList.toggle('active', b.dataset.tool === (_overlayDrawMode ? _overlayTool : 'mouse')));
+    dock.querySelectorAll('[data-color]').forEach(b =>
+      b.classList.toggle('active', b.dataset.color.toLowerCase() === _overlayColor.toLowerCase()));
+    dock.querySelectorAll('[data-size]').forEach(b =>
+      b.classList.toggle('active', Number(b.dataset.size) === _overlaySize));
+    const ci = dock.querySelector('#pz-color-input');
+    if (ci && /^#[0-9a-f]{6}$/i.test(_overlayColor)) ci.value = _overlayColor;
   }
   if (body) {
     body.classList.toggle('overlay-draw-mode', _overlayDrawMode);
+    body.dataset.pzTool = _overlayDrawMode ? _overlayTool : '';
   }
-  if (toolBrush && toolText) {
-    toolBrush.classList.toggle('active', _overlayTool === 'brush');
-    toolText.classList.toggle('active', _overlayTool === 'text');
-  }
-  if (textInput) {
-    textInput.style.display = _overlayTool === 'text' ? '' : 'none';
-  }
-  if (sizeVal) sizeVal.textContent = String(_overlaySize);
 }
 
 function _setOverlayEnabled(value) {
   _overlayEnabled = !!value;
+  const canvas = document.getElementById('liveview-canvas');
   if (!_overlayEnabled) {
     _overlayDrawMode = false;
     _localClear();
-    const canvas = document.getElementById('liveview-canvas');
     if (canvas) canvas.style.display = 'none';
     _overlayCtx = null;
-    const ftEl = document.getElementById('lv-floating-text');
-    if (ftEl) { ftEl.style.display = 'none'; ftEl.value = ''; }
+    _ocultarTextoPizarra();
   } else {
-    const canvas = document.getElementById('liveview-canvas');
     if (canvas) { canvas.style.display = 'block'; _resizeOverlayCanvas(); }
+    // Al activarla se empieza dibujando (que es para lo que se abre).
+    _overlayDrawMode = true;
+    if (_overlayTool === 'mouse') _overlayTool = 'brush';
   }
   _overlayLastPoint = null;
   _emitOverlay({ type: 'overlay_toggle', enabled: _overlayEnabled });
@@ -2742,9 +3095,7 @@ function _setOverlayEnabled(value) {
 
 function _setOverlayDrawMode(value) {
   if (!_overlayEnabled) return;
-  _overlayDrawMode = !!value;
-  _overlayLastPoint = null;
-  _syncOverlayUi();
+  _pzHerramienta(value ? (_overlayTool === 'mouse' ? 'brush' : _overlayTool) : 'mouse');
 }
 
 function _ackLiveFrame(data) {
@@ -2828,6 +3179,9 @@ function abrirLiveView(sid, mode) {
   _liveviewSession = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
   _liveviewSid  = sid;
   _liveviewMode = mode;
+  _botonesPulsados.clear(); _ruedaAcum = 0; _ultimoEsc = 0;
+  document.getElementById('lv-close-label').textContent =
+    mode === 'control' ? 'Cerrar (Esc Esc)' : 'Cerrar (Esc)';
   _liveOrigW = 1280; _liveOrigH = 720;
   _liveFps = 0; _liveFpsTs = performance.now();
   _overlayEnabled = false;
@@ -2835,7 +3189,6 @@ function abrirLiveView(sid, mode) {
   _overlayTool = 'brush';
   _overlayColor = '#ff3b30';
   _overlaySize = 6;
-  _overlayText = '';
   _overlayLastPoint = null;
   // Garantizar canvas de pizarra oculto (puede quedar visible de sesión anterior)
   const _cvReset = document.getElementById('liveview-canvas');
@@ -2853,27 +3206,19 @@ function abrirLiveView(sid, mode) {
   const badge = document.getElementById('liveview-badge');
   const body  = document.getElementById('liveview-body');
   const overlayBtn = document.getElementById('lv-overlay-toggle');
-  const drawBtn = document.getElementById('lv-draw-toggle');
-  const colorInput = document.getElementById('lv-overlay-color');
-  const sizeInput = document.getElementById('lv-overlay-size');
-  const textInput = document.getElementById('lv-overlay-text');
   if (mode === 'control') {
     badge.innerHTML = '<i data-lucide="mouse-pointer" size="12"></i> Control remoto';
     badge.className   = 'lv-badge control d-flex align-items-center gap-1';
     body.classList.add('control-mode');
     overlayBtn.style.display = '';
-    drawBtn.style.display = '';
   } else {
     badge.innerHTML = '<i data-lucide="eye" size="12"></i> Solo ver';
     badge.className   = 'lv-badge view d-flex align-items-center gap-1';
     body.classList.remove('control-mode');
     overlayBtn.style.display = 'none';
-    drawBtn.style.display = 'none';
   }
   lucide.createIcons();
-  colorInput.value = _overlayColor;
-  sizeInput.value = String(_overlaySize);
-  textInput.value = '';
+  _localClear();
   _syncOverlayUi();
   document.getElementById('liveview-fps').textContent = '…';
   document.getElementById('liveview-img').src = students[sid]?.image || '';
@@ -2887,6 +3232,7 @@ function abrirLiveView(sid, mode) {
 }
 
 function cerrarLiveView() {
+  _soltarBotones();
   if (_overlayEnabled && _liveviewSid) {
     _emitOverlay({ type: 'overlay_toggle', enabled: false });
   }
@@ -2905,7 +3251,6 @@ function cerrarLiveView() {
   _overlayCtx = null;
   document.getElementById('lv-clipboard-btn').style.display = 'none';
   document.getElementById('lv-overlay-toggle').style.display = 'none';
-  document.getElementById('lv-draw-toggle').style.display = 'none';
   cerrarPortapapeles();
   document.getElementById('liveview-overlay').classList.remove('show');
   document.getElementById('liveview-body').classList.remove('control-mode', 'overlay-draw-mode');
@@ -3101,9 +3446,11 @@ function cerrarPortapapeles() {
 // parar el ratón, el cursor del alumno se quedaba unos píxeles por detrás.
 // Además, como el canal de movimiento no retransmite, al quedarse quieto se
 // reenvía la posición final UNA vez por el canal fiable.
+let _ruedaAcum = 0;
 let _mouseTrailTimer = null, _mouseIdleTimer = null, _mousePending = null;
-function _moverRaton(x, y) {
-  _mousePending = { x, y };
+function _moverRaton(x, y, n) {
+  _mousePending = { x, y, ...(n || {}) };
+  _ultimaPos = _mousePending;
   const espera = 10 - (performance.now() - _lastMouseSend);
   if (espera <= 0) _flushRaton();
   else if (!_mouseTrailTimer) _mouseTrailTimer = setTimeout(_flushRaton, espera);
@@ -3113,13 +3460,26 @@ function _flushRaton() {
   const p = _mousePending; _mousePending = null;
   if (!p || !_liveviewSid || _liveviewMode !== 'control') return;
   _lastMouseSend = performance.now();
-  _enviarInput({ sid: _liveviewSid, type: 'mousemove', x: p.x, y: p.y });
+  const pos = { x: p.x, y: p.y, ...(p.nx != null ? { nx: p.nx, ny: p.ny } : {}) };
+  _enviarInput({ sid: _liveviewSid, type: 'mousemove', ...pos });
   clearTimeout(_mouseIdleTimer);
   _mouseIdleTimer = setTimeout(() => {
     _mouseIdleTimer = null;
     if (_liveviewSid && _liveviewMode === 'control')
-      _enviarInput({ sid: _liveviewSid, type: 'mousemove', x: p.x, y: p.y }, true);
+      _enviarInput({ sid: _liveviewSid, type: 'mousemove', ...pos }, true);
   }, 80);
+}
+function _nx(e) {
+  const { nx, ny } = _traducirCoords(e);
+  return { nx, ny };
+}
+function _soltarBotones() {
+  if (!_botonesPulsados.size) return;
+  if (_liveviewSid && _liveviewMode === 'control') {
+    for (const btn of _botonesPulsados)
+      _enviarInput({ sid: _liveviewSid, type: 'mouseup', button: btn, ...(_ultimaPos || {}) });
+  }
+  _botonesPulsados.clear();
 }
 function _cancelarMovimientoPendiente() {
   clearTimeout(_mouseTrailTimer); _mouseTrailTimer = null;
@@ -3127,7 +3487,21 @@ function _cancelarMovimientoPendiente() {
   _mousePending = null;
 }
 
+// Cada evento lleva un número de secuencia (q): los movimientos van por un
+// canal SIN orden y los clics/teclas por otro ordenado, así que un movimiento
+// atrasado podía llegar DESPUÉS de un clic y mover el cursor con el botón
+// pulsado (micro-arrastres, selecciones involuntarias). El alumno descarta los
+// movimientos más viejos que el último evento que ya ejecutó.
+let _inputSeq = 0;
+// Botones pulsados en el alumno: mientras haya alguno, el movimiento va por el
+// canal fiable (un arrastre no puede perder ni desordenar posiciones) y, si se
+// suelta fuera de la vista o se cierra, se envía el mouseup que faltaría.
+const _botonesPulsados = new Set();
+let _ultimaPos = null;
+
 function _enviarInput(payload, fiable = false) {
+  payload.q = ++_inputSeq;
+  if (payload.type === 'mousemove' && _botonesPulsados.size) fiable = true;
   const tipo = payload.type;
   const esMovimiento = tipo === 'mousemove' && !fiable;
   const channel = esMovimiento && _dc_mouse?.readyState === 'open' ? _dc_mouse : _dc_kbd;
@@ -3157,30 +3531,23 @@ function _mapKey(key) {
   return m[key] ?? (key.length === 1 ? key : null);
 }
 
+// Posición del ratón sobre la imagen del alumno. Devuelve píxeles del monitor
+// del alumno (x, y: compatibilidad con clientes antiguos y pizarra) y la
+// fracción 0..1 (nx, ny), que es lo que usa el cliente nuevo: así el mapeo no
+// depende de que screen_info haya llegado ni de la resolución adaptativa.
 function _traducirCoords(e) {
-  const el   = _webrtcActivo
-    ? document.getElementById('liveview-video')
-    : document.getElementById('liveview-img');
-  const rect = el.getBoundingClientRect();
-  // object-fit:contain puede añadir barras negras dentro del elemento.
-  // Calcular el área real del contenido según la relación de aspecto original.
-  const contentAR = _liveOrigW / _liveOrigH;
-  const boxAR     = rect.width  / rect.height;
-  let cw, ch, cx, cy;
-  if (boxAR > contentAR) {
-    // Caja más ancha que el contenido: pillarboxing (barras laterales)
-    ch = rect.height; cw = ch * contentAR;
-    cx = rect.left + (rect.width - cw) / 2; cy = rect.top;
-  } else {
-    // Caja más alta que el contenido: letterboxing (barras arriba/abajo)
-    cw = rect.width; ch = cw / contentAR;
-    cx = rect.left; cy = rect.top + (rect.height - ch) / 2;
-  }
+  const a  = _areaContenido();
+  const nx = Math.min(1, Math.max(0, (e.clientX - a.cx) / a.cw));
+  const ny = Math.min(1, Math.max(0, (e.clientY - a.cy) / a.ch));
   return {
-    x: Math.round((e.clientX - cx) / cw * _liveOrigW),
-    y: Math.round((e.clientY - cy) / ch * _liveOrigH),
+    x: Math.round(nx * _liveOrigW),
+    y: Math.round(ny * _liveOrigH),
+    nx: Math.round(nx * 100000) / 100000,
+    ny: Math.round(ny * 100000) / 100000,
   };
 }
+
+let _ultimoEsc = 0;
 
 // Listeners del overlay de live view
 // (el div #liveview-overlay está después del <\/script>, se registra al estar listo el DOM)
@@ -3189,13 +3556,6 @@ document.addEventListener('DOMContentLoaded', function () {
   const ov   = document.getElementById('liveview-overlay');
   const body = document.getElementById('liveview-body');
   const overlayBtn = document.getElementById('lv-overlay-toggle');
-  const drawBtn = document.getElementById('lv-draw-toggle');
-  const toolBrushBtn = document.getElementById('lv-tool-brush');
-  const toolTextBtn = document.getElementById('lv-tool-text');
-  const clearBtn = document.getElementById('lv-overlay-clear');
-  const colorInput = document.getElementById('lv-overlay-color');
-  const sizeInput = document.getElementById('lv-overlay-size');
-  const textInput = document.getElementById('lv-overlay-text');
 
   const _MOD_SET = new Set(['Control', 'Alt', 'Shift', 'Meta']);
 
@@ -3205,74 +3565,56 @@ document.addEventListener('DOMContentLoaded', function () {
     ov.focus();
   });
 
-  drawBtn.addEventListener('click', () => {
-    if (_liveviewMode !== 'control' || !_liveviewSid || !_overlayEnabled) return;
-    _setOverlayDrawMode(!_overlayDrawMode);
-    ov.focus();
-  });
-
-  toolBrushBtn.addEventListener('click', () => {
-    _overlayTool = 'brush';
-    if (_overlayEnabled && !_overlayDrawMode) _setOverlayDrawMode(true);
-    _syncOverlayUi();
-    ov.focus();
-  });
-  toolTextBtn.addEventListener('click', () => {
-    _overlayTool = 'text';
-    if (_overlayEnabled && !_overlayDrawMode) _setOverlayDrawMode(true);
-    _syncOverlayUi();
-    // Mostrar el input flotante inmediatamente en la esquina superior del canvas
-    const ft = document.getElementById('lv-floating-text');
-    ft.style.left = '10px';
-    ft.style.top  = '10px';
-    ft.style.display = 'block';
-    ft.value = '';
-    ft.focus();
-  });
-  clearBtn.addEventListener('click', () => {
-    if (!_overlayEnabled) return;
-    _emitOverlay({ type: 'overlay_clear' });
-    _localClear();
-    ov.focus();
-  });
-
-  colorInput.addEventListener('input', () => {
-    _overlayColor = colorInput.value || '#ff3b30';
-  });
-  sizeInput.addEventListener('input', () => {
-    _overlaySize = Math.max(2, Math.min(28, parseInt(sizeInput.value || '6', 10) || 6));
-    sizeInput.value = String(_overlaySize);
-    _syncOverlayUi();
-  });
-  textInput.addEventListener('input', () => {
-    _overlayText = textInput.value;
-  });
-  textInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') e.preventDefault();
-    e.stopPropagation();
-  });
-  textInput.addEventListener('keyup', (e) => e.stopPropagation());
-
-  // Input flotante para la herramienta de texto: aparece donde el profesor hace clic
+  // Campo de texto de la pizarra: aparece donde se hizo clic.
   const floatText = document.getElementById('lv-floating-text');
   floatText.addEventListener('mousedown', (e) => e.stopPropagation());
   floatText.addEventListener('keyup',     (e) => e.stopPropagation());
   floatText.addEventListener('keydown',   (e) => {
     e.stopPropagation();
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      floatText.style.display = 'none';
-      floatText.value = '';
-      ov.focus();
-    }
-    if (e.key === 'Enter') e.preventDefault(); // evitar submit accidental
+    if (e.key === 'Escape') { e.preventDefault(); _ocultarTextoPizarra(); ov.focus(); }
+    else if (e.key === 'Enter') { e.preventDefault(); _colocarTextoPizarra(); }
+  });
+  floatText.addEventListener('blur', () => {
+    // Clic fuera: si hay texto se coloca (no se pierde lo escrito).
+    if (floatText.style.display !== 'none' && floatText.value.trim()) _colocarTextoPizarra();
   });
 
   ov.addEventListener('keydown', (e) => {
     if (!_liveviewSid) return;
-    if (e.key === 'Escape') { e.preventDefault(); cerrarLiveView(); return; }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      // En control, Esc es del alumno (cerrar sus diálogos/menús); dos Esc
+      // seguidos (< 0,6 s) cierran la vista. En «solo ver», uno basta.
+      const ahora = performance.now();
+      if (_liveviewMode !== 'control' || _overlayDrawMode || ahora - _ultimoEsc < 600) {
+        e.stopPropagation(); _ultimoEsc = 0; cerrarLiveView(); return;
+      }
+      _ultimoEsc = ahora;
+      e.stopPropagation();
+      _enviarInput({ sid: _liveviewSid, type: 'keypress', key: 'esc' });
+      return;
+    }
     if (_liveviewMode !== 'control') return;
     if (document.activeElement && ['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+    const ftAbierto = document.getElementById('lv-floating-text');
+    if (_overlayEnabled && ftAbierto.style.display === 'block') {
+      // Campo de texto de la pizarra abierto: las teclas son para él.
+      ftAbierto.focus();
+      return;
+    }
+    if (_overlayEnabled && _overlayDrawMode) {
+      // Dibujando, el teclado maneja la pizarra (no se envía al alumno).
+      e.preventDefault();
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && k === 'z') { pizarraDeshacer(); return; }
+      if (e.key === 'Delete' || e.key === 'Backspace') { pizarraLimpiar(); return; }
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      const tool = Object.keys(_PZ_TOOLS).find(t => _PZ_TOOLS[t].key === k);
+      if (tool) { _pzHerramienta(tool); return; }
+      const idx = '123'.indexOf(k);
+      if (idx >= 0) { _overlaySize = _PZ_GROSORES[idx]; _syncOverlayUi(); }
+      return;
+    }
     if (e.ctrlKey && e.shiftKey && e.key === 'C') { e.preventDefault(); pedirPortapapeles(); return; }
     e.preventDefault();
 
@@ -3313,23 +3655,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
   body.addEventListener('mousemove', (e) => {
     if (_liveviewMode !== 'control' || !_liveviewSid) return;
-    const { x, y } = _traducirCoords(e);
-    if (_overlayEnabled && _overlayDrawMode && _overlayTool === 'brush' && (e.buttons & 1)) {
-      const now = performance.now();
-      if (now - _lastMouseSend < 10) return;   // throttle ≈ 100 eventos/s
-      _lastMouseSend = now;
-      const p0 = _overlayLastPoint || { x, y };
-      _emitOverlay({
-        type: 'overlay_draw',
-        x0: p0.x, y0: p0.y, x1: x, y1: y,
-        color: _overlayColor,
-        size: _overlaySize,
-      });
-      _localDraw(p0.x, p0.y, x, y, _overlayColor, _overlaySize);
-      _overlayLastPoint = { x, y };
-      return;
-    }
-    _moverRaton(x, y);
+    const { x, y, nx, ny } = _traducirCoords(e);
+    if (_overlayEnabled && _overlayDrawMode) { _pzMover(e); return; }
+    _moverRaton(x, y, { nx, ny });
   });
 
   body.addEventListener('mousedown', (e) => {
@@ -3337,31 +3665,9 @@ document.addEventListener('DOMContentLoaded', function () {
     e.preventDefault();
     const { x, y } = _traducirCoords(e);
     if (_overlayEnabled && _overlayDrawMode) {
-      if (_overlayTool === 'text') {
-        const ft = document.getElementById('lv-floating-text');
-        const text = ft.value.trim();
-        if (!text) {
-          // Sin texto: enfocar el input para que el usuario escriba
-          ft.style.display = 'block';
-          ft.focus();
-          return;
-        }
-        // Colocar el texto donde hizo clic
-        _emitOverlay({ type: 'overlay_text', x, y, text, color: _overlayColor, size: _overlaySize });
-        _localText(x, y, text, _overlayColor, _overlaySize);
-        ft.value = '';
-        ft.focus();  // Listo para escribir el siguiente texto
-        return;
-      }
-      ov.focus();
-      _overlayLastPoint = { x, y };
-      _emitOverlay({
-        type: 'overlay_draw',
-        x0: x, y0: y, x1: x, y1: y,
-        color: _overlayColor,
-        size: _overlaySize,
-      });
-      _localDraw(x, y, x, y, _overlayColor, _overlaySize);
+      if (e.button !== 0) return;
+      if (_overlayTool !== 'text') ov.focus();
+      _pzInicio(e);
       return;
     }
     ov.focus();
@@ -3371,20 +3677,27 @@ document.addEventListener('DOMContentLoaded', function () {
     if (e.ctrlKey)  mods.push('ctrl');
     if (e.shiftKey) mods.push('shift');
     if (e.altKey)   mods.push('alt');
-    _enviarInput({ sid: _liveviewSid, type: 'mousedown', x, y, button: btn, ...(mods.length ? { mods } : {}) });
+    _ultimaPos = { x, y, ..._nx(e) };
+    _botonesPulsados.add(btn);
+    _enviarInput({ sid: _liveviewSid, type: 'mousedown', ..._ultimaPos, button: btn, ...(mods.length ? { mods } : {}) });
   });
 
-  body.addEventListener('mouseup', (e) => {
+  // En window (no en la vista): si se suelta el botón FUERA de la imagen el
+  // alumno también tiene que recibir el mouseup, o el botón se queda pulsado.
+  window.addEventListener('mouseup', (e) => {
     if (_liveviewMode !== 'control' || !_liveviewSid) return;
     if (_overlayEnabled && _overlayDrawMode) {
-      _overlayLastPoint = null;
+      if (body.contains(e.target)) _pizarraFin(e);
       return;
     }
-    const { x, y } = _traducirCoords(e);
     const btn = ['left','middle','right'][e.button] || 'left';
+    if (!_botonesPulsados.has(btn)) return;
+    _botonesPulsados.delete(btn);
+    const pos = { ..._traducirCoords(e) };
     _cancelarMovimientoPendiente();
-    _enviarInput({ sid: _liveviewSid, type: 'mouseup', x, y, button: btn });
+    _enviarInput({ sid: _liveviewSid, type: 'mouseup', x: pos.x, y: pos.y, nx: pos.nx, ny: pos.ny, button: btn });
   });
+  window.addEventListener('blur', () => _soltarBotones());
 
   body.addEventListener('contextmenu', (e) => {
     if (_liveviewMode === 'control') e.preventDefault();
@@ -3394,19 +3707,23 @@ document.addEventListener('DOMContentLoaded', function () {
     if (_liveviewMode !== 'control' || !_liveviewSid) return;
     if (_overlayEnabled && _overlayDrawMode) {
       e.preventDefault();
-      if (_overlayTool === 'brush') {
-        const delta = e.deltaY < 0 ? 1 : -1;
-        _overlaySize = Math.max(2, Math.min(28, _overlaySize + delta));
-        sizeInput.value = String(_overlaySize);
-        _syncOverlayUi();
-      }
+      _overlaySize = Math.max(2, Math.min(28, _overlaySize + (e.deltaY < 0 ? 1 : -1)));
+      _syncOverlayUi();
       return;
     }
     e.preventDefault();
-    const { x, y } = _traducirCoords(e);
+    // Acumular: un touchpad o una rueda fina dan deltas de pocos píxeles y
+    // Math.round(-deltaY/100) era 0 → no desplazaba nada. Se envían pasos
+    // enteros (1 paso ≈ 100 px ≈ una muesca de rueda) y se guarda el resto.
+    const porPaso = e.deltaMode === 1 ? 3 : (e.deltaMode === 2 ? 1 : 100);
+    _ruedaAcum += -e.deltaY / porPaso;
+    const pasos = Math.trunc(_ruedaAcum);
+    if (!pasos) return;
+    _ruedaAcum -= pasos;
+    const { x, y, nx, ny } = _traducirCoords(e);
     _enviarInput({
-      sid: _liveviewSid, type: 'scroll', x, y,
-      dy: Math.round(-e.deltaY / 100),
+      sid: _liveviewSid, type: 'scroll', x, y, nx, ny,
+      dy: Math.max(-10, Math.min(10, pasos)),
     });
   }, { passive: false });
 
@@ -3999,6 +4316,357 @@ async function _addFiles(fileList) {
 
 // Los listeners de adjuntos se registran en DOMContentLoaded (elementos definidos tras este script)
 
+// ── Chat con un alumno ────────────────────────────────────────────────────
+// Ventana flotante (no modal): se puede seguir usando el panel e incluso el
+// control remoto mientras se habla. Las conversaciones van por CLAVE del
+// alumno (el sid cambia al reconectar) y viven en el servidor (chat_history).
+// El texto del alumno llega ya escapado por el servidor.
+let _chatSid = null, _chatKey = null;
+let _chatFiles = [];            // [{name, type, size, data}] pendientes
+const _chatHist = {};           // {clave: [mensaje]}
+const _chatUnread = {};         // {clave: nº de mensajes sin leer}
+
+function _sidDeClave(key) {
+  return Object.keys(students).find(s => students[s].key === key) || null;
+}
+
+function abrirChat(sid) {
+  const st = students[sid];
+  if (!st) return;
+  _chatSid = sid; _chatKey = st.key;
+  _chatUnread[st.key] = 0;
+  _pintarBadgeChat(st.key);
+  document.getElementById('chat-name').textContent = st.name;
+  _estadoChat();
+  _pintarChat();
+  document.getElementById('chat-panel').classList.add('show');
+  socket.emit('chat_open', { sid });
+  setTimeout(() => document.getElementById('chat-input').focus(), 50);
+}
+
+function cerrarChat() {
+  document.getElementById('chat-panel').classList.remove('show');
+  _chatSid = null; _chatKey = null;
+}
+
+function terminarChat() {
+  if (_chatSid && students[_chatSid]) socket.emit('chat_end', { sid: _chatSid });
+  toast('💬 Conversación terminada', 'connect');
+  cerrarChat();
+}
+
+function limpiarChat() {
+  if (!_chatKey || !confirm('¿Borrar el historial de esta conversación?')) return;
+  socket.emit('chat_clear', { key: _chatKey, sid: _chatSid });
+}
+
+function _chatVisible() {
+  return document.getElementById('chat-panel').classList.contains('show');
+}
+
+function _estadoChat() {
+  const el = document.getElementById('chat-state');
+  const on = !!(_chatSid && students[_chatSid]);
+  el.textContent = on ? (students[_chatSid].ip || 'conectado') : 'desconectado — no recibirá los mensajes';
+  el.classList.toggle('off', !on);
+  document.getElementById('chat-send').disabled = !on;
+}
+
+function _pintarBadgeChat(key) {
+  const sid = _sidDeClave(key);
+  const b = sid && document.getElementById(`chat-badge-${sid}`);
+  if (!b) return;
+  const n = _chatUnread[key] || 0;
+  b.classList.toggle('show', n > 0);
+  b.querySelector('span').textContent = n > 9 ? '9+' : String(n);
+}
+
+function _tamHumano(n) {
+  if (!n) return '';
+  if (n < 1024) return `${n} B`;
+  if (n < 1048576) return `${(n / 1024).toFixed(0)} KB`;
+  return `${(n / 1048576).toFixed(1)} MB`;
+}
+
+function _nodoMensaje(m) {
+  const div = document.createElement('div');
+  div.className = `chat-msg ${m.from === 'prof' ? 'prof' : 'alumno'}`;
+  const quien = m.from === 'prof' ? 'Tú' : (students[_chatSid]?.name || 'Alumno');
+  const meta = document.createElement('div');
+  meta.className = 'chat-meta';
+  meta.textContent = `${quien} · ${m.ts || ''}`;
+  div.appendChild(meta);
+  if (m.html) {
+    const b = document.createElement('div');
+    b.className = 'chat-bubble';
+    b.innerHTML = m.html;
+    b.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
+    b.querySelectorAll('pre').forEach(pre => {
+      const btn = document.createElement('button');
+      btn.className = 'chat-copy'; btn.type = 'button'; btn.textContent = 'Copiar';
+      btn.onclick = () => {
+        navigator.clipboard?.writeText(pre.querySelector('code')?.innerText ?? pre.innerText)
+          .then(() => { btn.textContent = 'Copiado'; setTimeout(() => btn.textContent = 'Copiar', 1200); });
+      };
+      pre.appendChild(btn);
+    });
+    div.appendChild(b);
+  }
+  if (m.files?.length) {
+    const fl = document.createElement('div');
+    fl.className = 'chat-files';
+    m.files.forEach(f => {
+      if (!f.data) {
+        const sp = document.createElement('span');
+        sp.className = 'chat-file expired';
+        sp.innerHTML = `<i data-lucide="file"></i> ${escHtml(f.name)} <small>(ya no disponible)</small>`;
+        fl.appendChild(sp);
+        return;
+      }
+      const tipo = f.type || 'application/octet-stream';
+      const url = `data:${tipo};base64,${f.data}`;
+      if (tipo.startsWith('image/')) {
+        const img = document.createElement('img');
+        img.className = 'chat-img'; img.src = url; img.alt = f.name;
+        // Chrome no deja abrir una URL data: en otra pestaña: se pasa a Blob.
+        img.onclick = () => fetch(url).then(r => r.blob())
+          .then(b => window.open(URL.createObjectURL(b), '_blank'));
+        fl.appendChild(img);
+      }
+      const a = document.createElement('a');
+      a.className = 'chat-file'; a.href = url; a.download = f.name;
+      a.innerHTML = `<i data-lucide="download"></i> ${escHtml(f.name)} <small>${_tamHumano(f.size)}</small>`;
+      fl.appendChild(a);
+    });
+    div.appendChild(fl);
+  }
+  return div;
+}
+
+function _pintarChat() {
+  const cont = document.getElementById('chat-msgs');
+  cont.innerHTML = '';
+  const hist = _chatHist[_chatKey] || [];
+  if (!hist.length) {
+    cont.innerHTML = '<div class="chat-empty">Aún no hay mensajes.<br>El alumno verá una ventana de chat en su equipo.</div>';
+    return;
+  }
+  hist.forEach(m => cont.appendChild(_nodoMensaje(m)));
+  lucide.createIcons();
+  cont.scrollTop = cont.scrollHeight;
+}
+
+function _agregarAlChat(m) {
+  const cont = document.getElementById('chat-msgs');
+  cont.querySelector('.chat-empty')?.remove();
+  const cerca = cont.scrollHeight - cont.scrollTop - cont.clientHeight < 80;
+  cont.appendChild(_nodoMensaje(m));
+  lucide.createIcons();
+  if (cerca || m.from === 'prof') cont.scrollTop = cont.scrollHeight;
+}
+
+socket.on('chat_history', (data) => {
+  _chatHist[data.key] = data.messages || [];
+  if (data.key === _chatKey) _pintarChat();
+});
+
+socket.on('chat_message', (data) => {
+  const key = data.key || students[data.sid]?.key;
+  if (!key || !data.msg) return;
+  const hist = (_chatHist[key] ||= []);
+  if (hist.some(m => m.id === data.msg.id)) return;
+  hist.push(data.msg);
+  if (_chatVisible() && key === _chatKey) {
+    _agregarAlChat(data.msg);
+  } else if (data.msg.from === 'alumno') {
+    _chatUnread[key] = (_chatUnread[key] || 0) + 1;
+    _pintarBadgeChat(key);
+    toast(`💬 ${data.name || students[data.sid]?.name || 'Un alumno'} te ha escrito`, 'connect');
+  }
+});
+
+socket.on('chat_error', (data) => toast(`⚠ Chat: ${data.error}`, 'disconnect'));
+
+// Reconexión / desconexión del alumno con el chat abierto.
+socket.on('student_connected', (data) => {
+  const key = data.key || data.name;
+  if (key === _chatKey) { _chatSid = data.sid; _estadoChat(); }
+  if (_chatUnread[key]) setTimeout(() => _pintarBadgeChat(key), 0);
+});
+socket.on('student_disconnected', (data) => {
+  if (data.sid === _chatSid) { _chatSid = null; _estadoChat(); }
+});
+
+// ── Editor ──
+function chatFmt(cmd) {
+  document.getElementById('chat-input').focus();
+  document.execCommand(cmd, false, null);
+}
+
+function chatEnlace() {
+  const sel = window.getSelection();
+  const rango = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+  const url = prompt('Dirección del enlace (https://…):', 'https://');
+  if (!url || url === 'https://') return;
+  const input = document.getElementById('chat-input');
+  input.focus();
+  if (rango) { sel.removeAllRanges(); sel.addRange(rango); }
+  const texto = sel?.toString() || url;
+  document.execCommand('insertHTML', false, `<a href="${escHtml(url)}">${escHtml(texto)}</a>`);
+}
+
+function _dentroDe(tag) {
+  const sel = window.getSelection();
+  const n = sel?.rangeCount ? sel.getRangeAt(0).startContainer : null;
+  const el = n && (n.nodeType === 1 ? n : n.parentElement);
+  const input = document.getElementById('chat-input');
+  const hit = el?.closest(tag);
+  return hit && input.contains(hit) ? hit : null;
+}
+
+function chatCodigoLinea() {
+  const input = document.getElementById('chat-input');
+  input.focus();
+  const texto = window.getSelection()?.toString() || 'código';
+  document.execCommand('insertHTML', false, `<code>${escHtml(texto)}</code>&#8203;`);
+}
+
+function chatBloqueCodigo() {
+  const input = document.getElementById('chat-input');
+  input.focus();
+  if (_dentroDe('pre')) return;
+  const texto = window.getSelection()?.toString() || '';
+  const id = 'pre-' + Date.now();
+  document.execCommand('insertHTML', false,
+    `<pre id="${id}"><code>${escHtml(texto) || '<br>'}</code></pre><p><br></p>`);
+  // Cursor dentro del bloque recién creado.
+  const pre = document.getElementById(id);
+  if (pre) {
+    pre.removeAttribute('id');
+    const r = document.createRange();
+    r.selectNodeContents(pre.querySelector('code') || pre);
+    r.collapse(false);
+    const sel = window.getSelection();
+    sel.removeAllRanges(); sel.addRange(r);
+  }
+}
+
+function _limpiarHtmlChat(input) {
+  // Bloques de consola como texto puro: Chrome mete <br> y tabulaciones
+  // envueltas al editar dentro de un <pre>. innerText (elemento en el DOM)
+  // los convierte en \n y \t, que es lo que debe recibir el alumno.
+  input.querySelectorAll('pre').forEach(pre => {
+    const texto = pre.innerText.replace(/\u200b/g, '').replace(/\n$/, '');
+    pre.innerHTML = `<code>${escHtml(texto)}</code>`;
+  });
+  // Quitar los ZWSP de los <code> en línea y párrafos vacíos del final.
+  let html = input.innerHTML.replace(/​/g, '').trim();
+  html = html.replace(/(<p><br><\/p>|<div><br><\/div>|<br>)+$/g, '').trim();
+  return html;
+}
+
+function enviarChat() {
+  if (!_chatSid || !students[_chatSid]) { _estadoChat(); return; }
+  const input = document.getElementById('chat-input');
+  _protegerTabs(input);
+  const html = _limpiarHtmlChat(input);
+  const texto = input.innerText.replace(/​/g, '').trim();
+  if (!texto && !_chatFiles.length && !/<img/i.test(html)) { input.focus(); return; }
+  socket.emit('chat_send', {
+    sid: _chatSid, html: (texto || /<img/i.test(html)) ? html : '',
+    files: _chatFiles.map(f => ({ name: f.name, type: f.type, size: f.size, data: f.data })),
+  });
+  input.innerHTML = '';
+  _chatFiles = [];
+  _pintarAdjuntosChat();
+  input.focus();
+}
+
+async function _chatAddFiles(fileList) {
+  const MAX_TOTAL = 10 * 1024 * 1024;
+  let used = _chatFiles.reduce((s, f) => s + f.size, 0);
+  for (const file of Array.from(fileList)) {
+    if (used + file.size > MAX_TOTAL) { toast(`⚠ Límite 10 MB superado, se omite: ${file.name}`, ''); continue; }
+    const data = await new Promise(resolve => {
+      const r = new FileReader();
+      r.onload = e => resolve(e.target.result.split(',')[1]);
+      r.readAsDataURL(file);
+    });
+    _chatFiles.push({ name: file.name, type: file.type || 'application/octet-stream', size: file.size, data });
+    used += file.size;
+  }
+  _pintarAdjuntosChat();
+}
+
+function _pintarAdjuntosChat() {
+  const el = document.getElementById('chat-attach');
+  el.innerHTML = '';
+  _chatFiles.forEach((f, i) => {
+    const chip = document.createElement('span');
+    chip.className = 'attach-chip';
+    chip.innerHTML = `<i data-lucide="file"></i> ${escHtml(f.name)} <button class="attach-chip-remove" title="Quitar"><i data-lucide="x"></i></button>`;
+    chip.querySelector('button').onclick = () => { _chatFiles.splice(i, 1); _pintarAdjuntosChat(); };
+    el.appendChild(chip);
+  });
+  lucide.createIcons();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const panel = document.getElementById('chat-panel');
+  const input = document.getElementById('chat-input');
+  document.getElementById('chat-file-input').addEventListener('change', (e) => {
+    _chatAddFiles(e.target.files); e.target.value = '';
+  });
+  panel.addEventListener('dragover', (e) => { e.preventDefault(); panel.classList.add('dragover'); });
+  panel.addEventListener('dragleave', (e) => { if (!panel.contains(e.relatedTarget)) panel.classList.remove('dragover'); });
+  panel.addEventListener('drop', (e) => {
+    e.preventDefault(); panel.classList.remove('dragover');
+    if (e.dataTransfer?.files?.length) _chatAddFiles(e.dataTransfer.files);
+  });
+  // Las teclas del chat no son atajos del panel ni van al alumno controlado.
+  panel.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Escape') { cerrarChat(); return; }
+  });
+  input.addEventListener('keydown', (e) => {
+    const enCodigo = _dentroDe('pre');
+    if (e.key === 'Enter') {
+      if (e.ctrlKey || e.metaKey) { e.preventDefault(); enviarChat(); return; }
+      if (enCodigo) {
+        // En consola, Enter es salto de línea DENTRO del bloque.
+        e.preventDefault();
+        document.execCommand('insertText', false, '\n');
+        return;
+      }
+      if (!e.shiftKey) { e.preventDefault(); enviarChat(); }
+      return;
+    }
+    if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      if (enCodigo) document.execCommand('insertText', false, '\t');
+      else if (_dentroDe('li')) document.execCommand(e.shiftKey ? 'outdent' : 'indent', false, null);
+      else if (!e.shiftKey) document.execCommand('insertHTML', false, _TAB_SPAN);
+      return;
+    }
+    if (e.key.toLowerCase() === 'c' && e.ctrlKey && e.shiftKey) { e.preventDefault(); chatBloqueCodigo(); }
+  });
+  input.addEventListener('paste', (e) => {
+    const cd = e.clipboardData;
+    if (cd?.files?.length) { e.preventDefault(); _chatAddFiles(cd.files); return; }
+    const texto = cd?.getData('text/plain');
+    if (!texto) return;
+    // En un bloque de código, o si el texto parece código (tabulaciones),
+    // pegar como texto plano: se conservan saltos y sangrías.
+    if (_dentroDe('pre')) { e.preventDefault(); document.execCommand('insertText', false, texto); return; }
+    if (texto.includes('\t')) {
+      e.preventDefault();
+      const html = texto.replace(/\r\n?/g, '\n').split('\n')
+        .map(l => escHtml(l).split('\t').join(_TAB_SPAN)).join('<br>');
+      document.execCommand('insertHTML', false, html);
+    }
+  });
+});
+
 // ── Terminal remoto ───────────────────────────────────────────────────────
 let _termTarget = null;  // null = todos | string = sid individual | string[] = selección
 const _termCwd = {};     // {sid: cwd} — directorio actual por alumno
@@ -4168,6 +4836,44 @@ function _actualizarPrompt(cwd) {
   </div>
 </div>
 
+<!-- ── Chat con un alumno (flotante: se puede seguir usando el panel) ── -->
+<div id="chat-panel" role="dialog" aria-label="Chat con el alumno">
+  <div id="chat-header">
+    <i data-lucide="message-circle" style="width:18px;height:18px;color:var(--accent)"></i>
+    <div class="chat-title">
+      <div id="chat-name">—</div>
+      <div id="chat-state">conectado</div>
+    </div>
+    <button onclick="limpiarChat()" title="Borrar el historial de esta conversación"><i data-lucide="trash-2"></i></button>
+    <button onclick="terminarChat()" title="Terminar: cierra la ventana de chat del alumno"><i data-lucide="log-out"></i></button>
+    <button onclick="cerrarChat()" title="Ocultar (la conversación sigue abierta en el alumno)"><i data-lucide="x"></i></button>
+  </div>
+  <div id="chat-msgs"></div>
+  <div id="chat-toolbar">
+    <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatFmt('bold')" title="Negrita (Ctrl+B)"><i data-lucide="bold"></i></button>
+    <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatFmt('italic')" title="Cursiva (Ctrl+I)"><i data-lucide="italic"></i></button>
+    <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatFmt('underline')" title="Subrayado (Ctrl+U)"><i data-lucide="underline"></i></button>
+    <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatFmt('strikeThrough')" title="Tachado"><i data-lucide="strikethrough"></i></button>
+    <span class="tb-sep"></span>
+    <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatFmt('insertUnorderedList')" title="Lista con viñetas"><i data-lucide="list"></i></button>
+    <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatFmt('insertOrderedList')" title="Lista numerada"><i data-lucide="list-ordered"></i></button>
+    <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatEnlace()" title="Insertar enlace"><i data-lucide="link"></i></button>
+    <span class="tb-sep"></span>
+    <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatCodigoLinea()" title="Código en línea"><i data-lucide="code"></i></button>
+    <button class="tb-btn d-inline-flex align-items-center gap-1" onmousedown="event.preventDefault()" onclick="chatBloqueCodigo()" title="Bloque de código / consola (Ctrl+Mayús+C)"><i data-lucide="square-terminal"></i> Consola</button>
+    <span class="tb-sep"></span>
+    <button class="tb-btn" onclick="document.getElementById('chat-file-input').click()" title="Adjuntar archivos (o arrástralos aquí)"><i data-lucide="paperclip"></i></button>
+    <input type="file" id="chat-file-input" multiple style="display:none">
+  </div>
+  <div id="chat-attach"></div>
+  <div id="chat-input" contenteditable="true" spellcheck="true"
+       data-placeholder="Escribe un mensaje…"></div>
+  <div id="chat-footer">
+    <span class="chat-hint">Enter envía · Mayús+Enter salto de línea · en consola, Ctrl+Enter</span>
+    <button id="chat-send" onclick="enviarChat()"><i data-lucide="send"></i> Enviar</button>
+  </div>
+</div>
+
 <!-- ── Modal Live View / Control remoto ── -->
 <div id="liveview-overlay" tabindex="0">
   <div id="liveview-header">
@@ -4178,22 +4884,10 @@ function _actualizarPrompt(cwd) {
     </div>
     <span id="liveview-fps">…</span>
     <button onclick="abrirSettings()" title="Ajustar calidad y fluidez sin cerrar la sesión"><i data-lucide="settings" size="12"></i> Configuración</button>
-    <button id="lv-overlay-toggle" style="display:none" title="Activar/desactivar pizarra en el cliente"><i data-lucide="presentation" size="12"></i> Pizarra: OFF</button>
-    <button id="lv-draw-toggle" style="display:none" title="Alternar entre control remoto y dibujar sobre la pizarra"><i data-lucide="pencil" size="12"></i> Dibujar: OFF</button>
+    <button id="lv-overlay-toggle" style="display:none" title="Dibujar y señalar sobre la pantalla del alumno"><i data-lucide="presentation" size="12"></i> <span>Pizarra</span></button>
     <button id="lv-clipboard-btn" onclick="pedirPortapapeles()" style="display:none"
             title="Obtener portapapeles del alumno (Ctrl+Shift+C)"><i data-lucide="clipboard" size="12"></i> Portapapeles</button>
-    <button onclick="cerrarLiveView()"><i data-lucide="x" size="12"></i> Cerrar (Esc)</button>
-    <div id="liveview-toolbar">
-      <button id="lv-tool-brush" class="lv-tool-btn active d-inline-flex align-items-center gap-1" title="Pincel"><i data-lucide="brush" size="12"></i> Pincel</button>
-      <button id="lv-tool-text" class="lv-tool-btn d-inline-flex align-items-center gap-1" title="Texto"><i data-lucide="type" size="12"></i> Texto</button>
-      <button id="lv-overlay-clear" class="lv-tool-btn d-inline-flex align-items-center gap-1" title="Limpiar la pizarra"><i data-lucide="eraser" size="12"></i> Limpiar</button>
-      <span class="lv-tool-label">Color</span>
-      <input id="lv-overlay-color" type="color" value="#ff3b30" title="Color del pincel" />
-      <span class="lv-tool-label">Grosor</span>
-      <input id="lv-overlay-size" type="range" min="2" max="28" value="6" step="1" title="Grosor del pincel" />
-      <span id="lv-overlay-size-val">6</span>
-      <input id="lv-overlay-text" type="text" maxlength="120" placeholder="Texto a escribir en la pizarra…" />
-    </div>
+    <button onclick="cerrarLiveView()" title="En control remoto, Esc va al alumno: pulsa Esc dos veces para cerrar"><i data-lucide="x" size="12"></i> <span id="lv-close-label">Cerrar (Esc)</span></button>
   </div>
   <div id="liveview-body">
     <img id="liveview-img" draggable="false" alt="Pantalla del alumno" />
@@ -4201,6 +4895,7 @@ function _actualizarPrompt(cwd) {
            style="display:none;"></video>
     <canvas id="liveview-canvas" style="position:absolute;inset:0;pointer-events:none;display:none;"></canvas>
     <input id="lv-floating-text" type="text" maxlength="200" placeholder="Escribe y pulsa Enter…" autocomplete="off" />
+    <div id="pz-dock" aria-label="Herramientas de la pizarra"></div>
   </div>
 </div>
 

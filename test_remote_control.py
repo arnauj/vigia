@@ -13,6 +13,7 @@ import os
 import json
 import types
 import queue
+import time
 import socket
 import tempfile
 import unittest
@@ -561,9 +562,43 @@ class TestVigiaInputPointer(unittest.TestCase):
         client._VI_ABS_MAX = 32767
         client._mon_width = 1920
         client._mon_height = 1080
+        client._mapa_abs = None
 
     def tearDown(self):
         client._VIGIA_INPUT = None
+        client._mapa_abs = None
+
+    def test_fraccion_del_panel_tiene_prioridad(self):
+        # El panel nuevo manda nx/ny: no depende de screen_info ni del tamaño.
+        client._procesar_input({'type': 'mousemove', 'x': 1, 'y': 1,
+                                'nx': 0.25, 'ny': 0.75})
+        self.assertEqual(self.vi.calls, [('move', round(0.25 * 32767),
+                                          round(0.75 * 32767))])
+
+    def test_monitor_derecho_de_dos(self):
+        # Se captura el monitor derecho (1920+0) de un escritorio 3840×1080:
+        # el centro de la imagen es el 75 % del eje X de uinput.
+        client._mapa_abs = ({'left': 1920, 'top': 0, 'width': 1920, 'height': 1080},
+                            {'left': 0, 'top': 0, 'width': 3840, 'height': 1080})
+        client._procesar_input({'type': 'mousemove', 'nx': 0.5, 'ny': 0.5})
+        self.assertEqual(self.vi.calls, [('move', round(0.75 * 32767),
+                                          round(0.5 * 32767))])
+
+    def test_mapa_deduce_monitor_por_aspecto(self):
+        mons = [{'left': 0, 'top': 0, 'width': 1280, 'height': 1024},
+                {'left': 1280, 'top': 0, 'width': 1920, 'height': 1080}]
+        client._mon_zona = None
+        with patch.object(client.screen_capture, 'wayland_monitors',
+                               return_value=mons):
+            zona, caja = client._calcular_mapa_abs()
+        self.assertEqual(zona, mons[1])
+        self.assertEqual(caja, {'left': 0, 'top': 0, 'width': 3200, 'height': 1080})
+
+    def test_un_solo_monitor_sin_mapa(self):
+        with patch.object(client.screen_capture, 'wayland_monitors',
+                               return_value=[{'left': 0, 'top': 0,
+                                              'width': 1920, 'height': 1080}]):
+            self.assertIsNone(client._calcular_mapa_abs())
 
     def test_centro_se_normaliza(self):
         client._procesar_input({'type': 'mousemove', 'x': 960, 'y': 540})
@@ -821,8 +856,11 @@ class _TextoFalso:
     def index(self, _pos):
         lineas = self.contenido.split('\n')
         return f'{len(lineas)}.{len(lineas[-1])}'
-    def insert(self, _pos, s, *_tags): self.contenido += s
+    def insert(self, _pos, s, *tags):
+        self.contenido += s
+        self.tags = getattr(self, 'tags', []) + [(s, tags[0] if tags else ())]
     def tag_configure(self, *a, **k): pass
+    def tag_raise(self, *a): pass
     def tag_bind(self, *a, **k): pass
     def winfo_rgb(self, _c): return (0, 0, 0)
     def config(self, **k): pass
@@ -844,6 +882,28 @@ class TestMensajeTabulaciones(unittest.TestCase):
     def test_tab_suelta_no_se_convierte_en_espacio(self):
         self.assertEqual(self._render('<p>a\tb</p>'), 'a\tb\n')
         self.assertEqual(self._render('<p>\tc</p>'), '\tc\n')
+
+    def test_bloque_de_consola_conserva_formato(self):
+        t = _TextoFalso()
+        client._render_html_mensaje(t, '<p>Ejecuta:</p><pre><code>ls -la\n\tcd /tmp</code></pre>', prefijo='m1_')
+        self.assertEqual(t.contenido, 'Ejecuta:\nls -la\n\tcd /tmp\n')
+        tags_ls = next(tg for s, tg in t.tags if 'ls -la' in s)
+        self.assertIn('vigia_consola', tags_ls)
+        self.assertTrue(tags_ls[0].startswith('m1_'))   # tags propios de cada mensaje
+
+    def test_secuencia_descarta_movimientos_viejos(self):
+        hechos = []
+        with patch.object(client, '_procesar_input', side_effect=hechos.append):
+            client._input_ultimo_q = -1
+            for ev in ({'type': 'mousedown', 'q': 5}, {'type': 'mousemove', 'q': 4},
+                       {'type': 'mousemove', 'q': 6}):
+                client._input_q.put(ev)
+            import threading as _th
+            _th.Thread(target=client._input_worker, daemon=True).start()
+            for _ in range(100):
+                if len(hechos) >= 2: break
+                time.sleep(0.01)
+        self.assertEqual([h['q'] for h in hechos], [5, 6])
 
     def test_espacios_del_html_siguen_colapsando(self):
         self.assertEqual(self._render('<p>\n   hola\n   mundo  </p>'), 'hola mundo \n')

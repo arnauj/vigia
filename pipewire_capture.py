@@ -90,6 +90,12 @@ class PortalScreenCast:
         self._sender = self.bus.get_unique_name()[1:].replace('.', '_')
         self.session_handle = None
         self.restore_token = None
+        # Zona LÓGICA del monitor compartido en el escritorio ({left, top,
+        # width, height}) según el portal (propiedades position/size del
+        # stream). None si el portal no la da. Hace falta para el control
+        # remoto: el ratón absoluto de uinput se reparte por TODOS los
+        # monitores y el vídeo es solo uno.
+        self.zona = None
 
     def _request(self, make_call, extra_opts=None):
         """Llama a un método del portal que devuelve un objeto Request y espera
@@ -174,6 +180,7 @@ class PortalScreenCast:
         if not streams:
             raise RuntimeError('portal ScreenCast: sin streams')
         node_id = int(streams[0][0])
+        self.zona = _zona_stream(streams[0])
 
         # 4) OpenPipeWireRemote → fd del socket PipeWire
         fd_obj = self.sc.OpenPipeWireRemote(self.session_handle, {})
@@ -186,6 +193,22 @@ class PortalScreenCast:
                 self.bus.get_object(_PORTAL_BUS, self.session_handle)
         except Exception:
             pass
+
+
+def _zona_stream(stream):
+    """Rectángulo lógico del stream (position + size del portal) o None."""
+    try:
+        props = stream[1] if len(stream) > 1 else {}
+        pos, size = props.get('position'), props.get('size')
+        if pos is None or size is None:
+            return None
+        w, h = int(size[0]), int(size[1])
+        if w < 1 or h < 1:
+            return None
+        return {'left': int(pos[0]), 'top': int(pos[1]),
+                'width': w, 'height': h}
+    except (TypeError, ValueError, IndexError, AttributeError):
+        return None
 
 
 class PipeWireBackend:
@@ -301,6 +324,10 @@ class PipeWireBackend:
         if self._geom is None:
             self.grab()
         return self._geom
+
+    def zona_logica(self):
+        """Zona lógica del monitor capturado dentro del escritorio, o None."""
+        return getattr(self._portal, 'zona', None)
 
     def grab(self, max_age=0.0):
         from PIL import Image

@@ -12,6 +12,8 @@ import re
 import time
 import base64
 import functools
+import html
+import itertools
 import json
 import threading
 import subprocess
@@ -496,6 +498,7 @@ def on_connect():
 def on_register_teacher():
     """Dashboard joins the 'professors' room so broadcasts target only teachers."""
     join_room('professors')
+    _teacher_sids.add(request.sid)
     emit('config_update', _performance_config)
     emit('class_settings', _class_settings)
     emit('panel_settings', _panel_settings)
@@ -507,6 +510,7 @@ def on_register_teacher():
 
 @socketio.on('disconnect')
 def on_disconnect():
+    _teacher_sids.discard(request.sid)
     for student_sid, viewer in list(viewers.items()):
         if viewer['prof_sid'] == request.sid:
             viewers.pop(student_sid, None)
@@ -550,6 +554,9 @@ def on_register(data):
     }
     print(f"[+] Registrado: {name}  ({client_ip})")
     emit('registered', {'status': 'ok', 'sid': request.sid})
+    if key in _chat_abiertos:
+        # Se reconectó con la conversación abierta: volver a abrirle la ventana.
+        emit('chat_open', {'messages': _chat_historial_alumno(key)})
     emit('config_update', _performance_config)
     emit('class_settings', _class_settings)
     socketio.emit('student_connected', {
@@ -632,6 +639,161 @@ def on_send_message_to(data):
         socketio.emit('show_message', payload, to=sid)
         n = len(payload['attachments'])
         print(f"[*] Mensaje enviado a {students[sid]['name']}: {payload['title']}" + (f" ({n} adjunto(s))" if n else ""))
+
+
+# ── Chat profesor ↔ alumno ────────────────────────────────────────────────────
+# Conversación por CLAVE del alumno (el sid cambia al reconectar). Solo en
+# memoria, como el resto del estado: al cerrar el servidor se pierde.
+# Mensaje: {id, from: 'prof'|'alumno', html, files: [{name, type, size, data}],
+# ts}. El HTML del profesor sale de su editor; el del alumno lo construye AQUÍ
+# a partir de texto plano escapado: un alumno no puede meter HTML en el panel.
+
+_teacher_sids = set()          # paneles registrados (los únicos que pueden chatear)
+_chats = {}                    # {clave: [mensaje, …]}
+_chat_abiertos = set()         # claves con la ventana de chat abierta en el alumno
+_chat_seq = itertools.count(1)
+CHAT_MAX_MENSAJES = 200
+CHAT_MAX_ADJUNTOS_VIVOS = 15   # mensajes con adjuntos que conservan los datos
+CHAT_MAX_BYTES = 10 * 1024 * 1024
+
+
+def _chat_adjuntos(files):
+    """Adjuntos válidos ({name, type, size, data base64}); corta en 10 MB."""
+    res, total = [], 0
+    for f in files or []:
+        if not isinstance(f, dict) or not f.get('data'):
+            continue
+        data = str(f['data'])
+        size = int(f.get('size') or len(data) * 3 // 4)
+        if total + size > CHAT_MAX_BYTES:
+            break
+        total += size
+        nombre = os.path.basename(str(f.get('name') or 'archivo')) or 'archivo'
+        res.append({'name': nombre[:200],
+                    'type': str(f.get('type') or 'application/octet-stream')[:100],
+                    'size': size, 'data': data})
+    return res
+
+
+def _chat_html_alumno(texto, codigo=False):
+    """HTML seguro a partir del texto del alumno (bloque de código si lo pide)."""
+    texto = str(texto or '').replace('\r\n', '\n').rstrip()
+    if not texto:
+        return ''
+    esc = html.escape(texto)
+    if codigo:
+        return f'<pre><code>{esc}</code></pre>'
+    return esc.replace('\n', '<br>')
+
+
+def _chat_guardar(key, msg):
+    hist = _chats.setdefault(key, [])
+    hist.append(msg)
+    del hist[:-CHAT_MAX_MENSAJES]
+    # Los datos de los adjuntos antiguos se sueltan (memoria); queda el nombre.
+    con_datos = [m for m in hist if any(f.get('data') for f in m['files'])]
+    for m in con_datos[:-CHAT_MAX_ADJUNTOS_VIVOS]:
+        for f in m['files']:
+            f.pop('data', None)
+            f['expired'] = True
+
+
+def _chat_historial_alumno(key):
+    """Historial para el alumno: sin datos de adjuntos (ya los tiene guardados)."""
+    return [{**m, 'files': [{k: v for k, v in f.items() if k != 'data'}
+                            for f in m['files']]}
+            for m in _chats.get(key, [])]
+
+
+def _chat_nuevo(origen, html_txt, files):
+    return {'id': next(_chat_seq), 'from': origen, 'html': html_txt,
+            'files': files, 'ts': datetime.now().strftime('%H:%M')}
+
+
+@socketio.on('chat_open')
+def on_chat_open(data):
+    """El profesor abre la conversación con un alumno: historial al panel y
+    ventana de chat en el alumno."""
+    if request.sid not in _teacher_sids:
+        return
+    sid = (data or {}).get('sid')
+    st = students.get(sid)
+    if not st:
+        return
+    key = st['key']
+    emit('chat_history', {'sid': sid, 'key': key, 'messages': _chats.get(key, [])})
+    _chat_abiertos.add(key)
+    socketio.emit('chat_open', {'messages': _chat_historial_alumno(key)}, to=sid)
+
+
+@socketio.on('chat_send')
+def on_chat_send(data):
+    if request.sid not in _teacher_sids:
+        return
+    data = data or {}
+    sid = data.get('sid')
+    st = students.get(sid)
+    if not st:
+        emit('chat_error', {'sid': sid, 'error': 'El alumno no está conectado'})
+        return
+    html_txt = str(data.get('html') or '').strip()
+    files = _chat_adjuntos(data.get('files'))
+    if not html_txt and not files:
+        return
+    key = st['key']
+    msg = _chat_nuevo('prof', html_txt, files)
+    _chat_guardar(key, msg)
+    _chat_abiertos.add(key)
+    socketio.emit('chat_message', {'msg': msg}, to=sid)
+    socketio.emit('chat_message', {'sid': sid, 'key': key, 'msg': msg}, to='professors')
+    print(f"[💬] Chat → {st['name']}" + (f" ({len(files)} adjunto(s))" if files else ''))
+
+
+@socketio.on('chat_reply')
+def on_chat_reply(data):
+    """Mensaje del alumno: texto plano (o código) y adjuntos."""
+    st = students.get(request.sid)
+    if not st:
+        return
+    data = data or {}
+    html_txt = _chat_html_alumno(data.get('text'), bool(data.get('code')))
+    files = _chat_adjuntos(data.get('files'))
+    if not html_txt and not files:
+        return
+    key = st['key']
+    msg = _chat_nuevo('alumno', html_txt, files)
+    _chat_guardar(key, msg)
+    emit('chat_message', {'msg': {**msg, 'files': [
+        {k: v for k, v in f.items() if k != 'data'} for f in files]}})
+    socketio.emit('chat_message', {'sid': request.sid, 'key': key, 'name': st['name'],
+                                   'msg': msg}, to='professors')
+    print(f"[💬] Chat ← {st['name']}" + (f" ({len(files)} adjunto(s))" if files else ''))
+
+
+@socketio.on('chat_end')
+def on_chat_end(data):
+    """El profesor da la conversación por terminada: se cierra la ventana del
+    alumno (el historial se conserva por si se vuelve a abrir)."""
+    if request.sid not in _teacher_sids:
+        return
+    sid = (data or {}).get('sid')
+    st = students.get(sid)
+    if not st:
+        return
+    _chat_abiertos.discard(st['key'])
+    socketio.emit('chat_close', {}, to=sid)
+
+
+@socketio.on('chat_clear')
+def on_chat_clear(data):
+    """Borra el historial de una conversación (en el panel)."""
+    if request.sid not in _teacher_sids:
+        return
+    key = (data or {}).get('key')
+    if key in _chats:
+        del _chats[key]
+    socketio.emit('chat_history', {'sid': (data or {}).get('sid'), 'key': key,
+                                   'messages': []}, to='professors')
 
 
 @socketio.on('lock_student')
