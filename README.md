@@ -93,9 +93,10 @@ VIGIA es una herramienta para profesores que permite **ver y controlar en tiempo
 
 ### Gestión del aula
 
-- **Bloqueo de pantalla** — bloquea teclado y ratón del alumno con un overlay a pantalla completa. El alumno no puede interactuar con su equipo mientras dura el bloqueo. El desbloqueo lo activa el profesor.
-- **Chat individual** — conversación con un alumno concreto con texto enriquecido y archivos en ambos sentidos.
-- **Mensajes emergentes** — envía mensajes de texto enriquecido a un alumno concreto o a toda la clase. Los mensajes aparecen en una ventana flotante en el equipo del alumno.
+- **Bloqueo de pantalla** — bloquea teclado y ratón del alumno con un velo a pantalla completa en todos sus monitores (en Wayland, el servicio `vigia-input` bloquea los dispositivos físicos). El alumno no puede usar su equipo hasta que el profesor lo desbloquea; si el cliente se cae, el equipo se desbloquea solo.
+- **Chat con los alumnos** — una conversación por alumno, con **varias ventanas abiertas a la vez** que se pueden arrastrar, redimensionar desde cualquier borde y minimizar a pestañas con los mensajes sin leer. Texto enriquecido, enlaces, **emojis** y archivos en ambos sentidos. El historial se conserva aunque el alumno se reconecte, y si escribe con su chat cerrado la tarjeta muestra un aviso.
+- **Mensajes emergentes** — envía mensajes de texto enriquecido a un alumno concreto o a toda la clase. El alumno los recibe con su formato completo (negritas, listas, enlaces, código) en una ventana con el mismo diseño que el panel.
+- **Ventanas del alumno con el diseño del panel** — mensajes, chat y bloqueo se muestran en HTML (GTK + WebKit2GTK) con el mismo tema oscuro, acento lima, tipografía e iconos que el panel del profesor. Sin WebKit2GTK (o en Windows) se usan ventanas clásicas con el mismo estilo.
 - **Adjuntos en mensajes** — los mensajes pueden incluir archivos adjuntos (límite 10 MB total). Los adjuntos se guardan automáticamente en `~/Descargas` del alumno y se pueden abrir con un solo clic.
 - **Pantalla del profesor en alumnos** — comparte la pantalla del profesor en todos los equipos del aula simultáneamente, útil para explicaciones o demostraciones. Se envía como vídeo comprimido (H.264/VP8): el panel codifica una sola vez y el servidor reparte los mismos datos, así que la red del aula soporta 30 equipos sin despeinarse. Si el navegador o algún alumno no lo admiten, se usa automáticamente el envío por imágenes JPEG de siempre.
 - **Envío a uno o a todos** — cualquier acción (mensaje, bloqueo, pantalla del profesor) puede dirigirse a un alumno específico o lanzarse a todos a la vez.
@@ -194,8 +195,8 @@ y ejecutar `systemctl --user daemon-reload`.
 
 ### Infraestructura y automatización
 
-- **Sin base de datos** — todo el estado es en memoria. Sin ficheros de configuración ni tablas que mantener.
-- **Autostart del servidor** — el servicio arranca automáticamente al encender el equipo (systemd en Linux, clave Run de HKLM en Windows).
+- **Sin base de datos** — el estado de la clase vive en memoria; solo se guardan pequeñas preferencias (orden de las tarjetas, nombres por grupo, tema del panel) en `~/.config/vigia/`.
+- **Servidor bajo demanda** — en Linux el servidor no arranca solo con el equipo: el profesor lo abre desde el menú (**VIGIA Servidor**) y se cierra con la ventana. En Windows arranca con la clave Run de HKLM.
 - **Autostart del cliente** — el cliente del alumno arranca al encender el equipo (XDG autostart en Linux, clave Run de HKLM en Windows, para TODAS las cuentas del equipo). No requiere intervención manual.
 - **Ventana nativa** — el lanzador (`vigia-launcher.py`) abre el panel en modo aplicación nativa. Orden de preferencia: Chrome/Chromium `--app` → GTK + WebKit2GTK → navegador del sistema.
 - **Detección de Flask activo** — si el servidor ya está corriendo como servicio, el lanzador lo reutiliza sin arrancar un proceso duplicado ni matarlo al cerrar la ventana.
@@ -319,7 +320,8 @@ python3 client.py 192.168.X.X
 | Ver pantalla de un alumno | Clic en la miniatura → modo **solo ver** |
 | Tomar el control | Botón de control en el visor → modo **control remoto** (Esc va al alumno; **Esc Esc** cierra) |
 | Dibujar o señalar | En control remoto, botón **Pizarra** → herramientas en la barra lateral |
-| Chatear con un alumno | Botón **Más** de la tarjeta → **Abrir chat** |
+| Chatear con un alumno | Botón **Más** de la tarjeta → **Abrir chat** (se pueden tener varios abiertos) |
+| Mover / redimensionar / minimizar un chat | Arrastra la cabecera · arrastra cualquier borde · botón **–**, doble clic en la cabecera o **Esc** |
 | Abrir terminal remota | Botón de terminal en el visor |
 | Bloquear / desbloquear | Botón de candado en la tarjeta del alumno |
 | Enviar mensaje | Botón de mensaje → escribe texto y adjunta archivos si quieres |
@@ -334,23 +336,25 @@ python3 client.py 192.168.X.X
 |---|---|---|
 | **SO** | Windows 10/11 | Kubuntu 22.04/24.04 o Debian/Ubuntu moderno |
 | **Python** | 3.10+ (incluido en instaladores) | 3.10+ |
-| **Sesión gráfica** | Escritorio estándar | **X11** (no Wayland) |
+| **Sesión gráfica** | Escritorio estándar | **Wayland** (KDE Plasma, recomendado) o X11 |
 | **Red** | Misma red local | Misma red local |
 
-> **Linux:** la captura de pantalla (`mss`) solo funciona en X11.
+> **Linux con Wayland** (Kubuntu 25.10/26.04 por defecto): la pantalla del alumno se captura por PipeWire. La primera vez, KDE pide permiso para compartir la pantalla una sola vez por usuario. El control remoto y el bloqueo usan el servicio `vigia-input`, que instala el paquete del cliente.
 >
-> Comprueba tu sesión con `echo $XDG_SESSION_TYPE`
->
-> Si muestra `wayland`, cierra sesión, selecciona **"Plasma (X11)"** en la pantalla de login y vuelve a entrar.
+> Comprueba tu sesión con `echo $XDG_SESSION_TYPE`.
 
 ### Dependencias por componente (Linux)
 
 | Componente | Python (pip) | Sistema (apt) |
 |---|---|---|
-| Servidor | `flask flask-socketio eventlet` | — |
-| Cliente | `python-socketio[client] websocket-client mss Pillow` | `python3-tk xdotool` |
+| Servidor | `flask flask-socketio simple-websocket mss` | `python3-flask python3-flask-socketio python3-pil` |
+| Cliente | `python-socketio[client] websocket-client mss` | `python3-tk python3-pil python3-pil.imagetk python3-pynput xdotool` |
 | Cliente (WebRTC + pantalla del profesor) | — | `python3-aiortc python3-av python3-numpy` |
-| Ventana nativa fallback | — | `python3-gi gir1.2-webkit2-4.1 libwebkit2gtk-4.1-0` |
+| Cliente (Wayland) | — | `ydotool python3-evdev python3-gst-1.0 gstreamer1.0-pipewire xdg-desktop-portal-kde` |
+| Cliente (ventanas con el diseño del panel) | — | `gir1.2-webkit2-4.1 libwebkit2gtk-4.1-0` |
+| Ventana nativa del panel (si no hay Chrome) | — | `python3-gi gir1.2-webkit2-4.1 libwebkit2gtk-4.1-0` |
+
+Las librerías con partes nativas van siempre por `apt`; los paquetes `.deb` ya las declaran como dependencias.
 
 ---
 
@@ -375,18 +379,24 @@ Todos los equipos deben estar en la **misma red local**. Si la WiFi tiene AP iso
 **Pantalla negra al abrir el panel**
 - Si Chrome/Chromium está instalado, el lanzador lo usa automáticamente (sin pantalla negra).
 - Si no, verifica que tienes instalado `gir1.2-webkit2-4.1` y `libwebkit2gtk-4.1-0`.
-- Comprueba que la sesión es X11: `echo $XDG_SESSION_TYPE`
 
-**La pantalla del alumno no aparece**
-- Confirma que la sesión del alumno es X11: `echo $XDG_SESSION_TYPE`
+**La pantalla del alumno no aparece (o sale negra)**
+- En Wayland, acepta el diálogo de KDE para compartir la pantalla la primera vez que el alumno inicia sesión.
 - Verifica que la IP del servidor es correcta y el puerto 5000 está accesible.
+
+**El control remoto o el bloqueo no hacen nada en Wayland**
+- Comprueba el servicio del alumno: `systemctl status vigia-input`
+
+**Las ventanas del alumno se ven con el estilo clásico**
+- Falta WebKit2GTK en el equipo del alumno: `sudo apt install gir1.2-webkit2-4.1 libwebkit2gtk-4.1-0`
+- El motivo queda registrado en `/tmp/vigia_ui.log`.
 
 **El visor siempre muestra JPEG en lugar de WebRTC P2P**
 - Instala aiortc en el equipo del alumno: `sudo apt install python3-aiortc python3-av python3-numpy`
 - Comprueba que la red no tiene AP isolation.
 
 **El alumno no consigue conectar**
-- Verifica que el servidor está en marcha: `systemctl --user status vigia-servidor` (Linux) o comprueba el Administrador de tareas (Windows).
+- Verifica que el profesor ha abierto **VIGIA Servidor** y que responde: `curl http://IP_DEL_SERVIDOR:5000/api/version` (en Windows, comprueba el Administrador de tareas).
 - Abre el puerto: `sudo ufw allow 5000/tcp`
 
 **"No module named pip"**
@@ -406,14 +416,21 @@ pip3 install --break-system-packages <paquete>
 ```
 vigia/
 ├── server.py                  — Servidor Flask + Socket.IO (profesor)
-├── client.py                  — Cliente del alumno (captura + Tkinter)
+├── client.py                  — Cliente del alumno (captura, control remoto, WebRTC)
+├── vigia_ui.py                — Ventanas del alumno en HTML (GTK + WebKit2GTK)
+├── ui/                        — Páginas del alumno: mensaje, chat y bloqueo (mismo diseño que el panel)
+├── vigia_input.py             — Demonio de ratón/teclado absoluto y bloqueo en Wayland (uinput)
+├── screen_capture.py          — Captura de pantalla: mss (X11/Windows), PipeWire o Spectacle (Wayland)
+├── pipewire_capture.py        — Captura fluida en Wayland por el portal ScreenCast
+├── kwin_info.py               — Monitores y ventanas según KWin (compartir una ventana en KDE)
+├── streaming.py               — Perfiles de calidad del vídeo
 ├── vigia-launcher.py          — Lanzador: Chrome --app → GTK/WebKit2GTK → navegador
 ├── platform_utils.py          — Abstracción multiplataforma (Windows/Linux)
 ├── desktop_session.py         — Recuperación del entorno gráfico para captura
 ├── desktop_setup.py           — Corrección condicional de QPainter en KDE
 ├── instalar.py                — Instalador gráfico (tkinter)
 ├── instalar.sh                — Lanzador del instalador gráfico
-├── instalar_servidor.sh       — Instalación servidor Linux (deps + desktop + systemd)
+├── instalar_servidor.sh       — Instalación servidor Linux (deps + acceso en el menú)
 ├── instalar_cliente.sh        — Instalación cliente Linux (deps + desktop + autostart)
 ├── instalar_servidor.ps1      — Instalación servidor Windows (venv + tarea programada)
 ├── instalar_cliente.ps1       — Instalación cliente Windows (venv + startup)
@@ -424,6 +441,7 @@ vigia/
 ├── vigia_overlay.py           — Pizarra transparente en el equipo del alumno (GTK)
 ├── test_remote_control.py     — Tests del control remoto
 ├── test_chat.py               — Tests del chat en el servidor
+├── test_ui_html.py            — Tests de las ventanas HTML del alumno (WebKit)
 ├── test_*_browser.py          — Pruebas del panel en Chrome (playwright)
 ├── templates/
 │   └── dashboard.html         — Panel SPA del profesor (JS vanilla + Socket.IO)
