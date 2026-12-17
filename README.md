@@ -21,9 +21,9 @@
 
 ### Linux (Debian / Ubuntu / Kubuntu)
 
-[![Descargar Servidor Linux](https://img.shields.io/badge/⬇%20Servidor%20Linux-vigia--server__1.2.1__amd64.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.1_amd64.deb)
+[![Descargar Servidor Linux](https://img.shields.io/badge/⬇%20Servidor%20Linux-vigia--server__1.2.2__amd64.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.2_amd64.deb)
 &nbsp;&nbsp;
-[![Descargar Cliente Linux](https://img.shields.io/badge/⬇%20Cliente%20Linux-vigia--client__1.2.1__all.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.1_all.deb)
+[![Descargar Cliente Linux](https://img.shields.io/badge/⬇%20Cliente%20Linux-vigia--client__1.2.2__all.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.2_all.deb)
 
 </div>
 
@@ -32,11 +32,22 @@
 | | Servidor (profesor) | Cliente (alumno) |
 |:---:|:---:|:---:|
 | **Windows** | [vigia-server-setup.exe](https://github.com/arnauj/vigia/raw/master/dist/installers/vigia-server-setup.exe) | [vigia-client-setup.exe](https://github.com/arnauj/vigia/raw/master/dist/installers/vigia-client-setup.exe) |
-| **Linux .deb** | [vigia-server_1.2.1_amd64.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.1_amd64.deb) | [vigia-client_1.2.1_all.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.1_all.deb) |
+| **Linux .deb** | [vigia-server_1.2.2_amd64.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.2_amd64.deb) | [vigia-client_1.2.2_all.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.2_all.deb) |
 
 </div>
 
 ---
+
+## Novedades de la versión 1.2.2
+
+- **Chat con cada alumno** — desde «Más → Abrir chat» en la tarjeta se abre una conversación en una ventana flotante (se puede seguir usando el panel, incluso durante el control remoto). Admite texto enriquecido, **bloques de código con aspecto de consola** (con botón «Copiar») y **archivos adjuntos** (hasta 10 MB, con botón, arrastrando o pegando). El alumno responde desde su propia ventana con texto, código o archivos; si escribe con el chat cerrado, su tarjeta muestra un aviso de mensajes nuevos. El historial se conserva aunque el alumno se reconecte.
+- **Pizarra renovada** — barra de herramientas lateral con pincel, rotulador translúcido, línea, flecha, rectángulo, elipse, texto (se escribe donde se hace clic) y **puntero láser** que se desvanece. Colores rápidos, tres grosores, deshacer y borrar todo, con atajos de teclado (M ratón, P, H, L, A, R, E, T, X, Ctrl+Z, Supr). Los dibujos se adaptan al tamaño real de la pantalla del alumno.
+- **Control remoto más preciso** — el cursor del alumno queda exactamente donde apunta el profesor (también en equipos Wayland con varias pantallas o con proyector), sin arrastres involuntarios al hacer clic, sin botones que se quedan pulsados al soltar fuera de la imagen, y con desplazamiento correcto desde el touchpad.
+- **Esc para el alumno** — en control remoto la tecla Esc se envía al equipo del alumno (para cerrar sus diálogos y menús); para salir de la vista se pulsa **Esc dos veces**.
+
+> Para actualizar hay que instalar los **dos** paquetes: el servidor en el equipo del profesor y el cliente en cada alumno (el chat, la pizarra y el ratón preciso necesitan el cliente nuevo).
+>
+> Los instaladores de **Windows** todavía corresponden a la versión 1.2.1 (se generan en Windows); la 1.2.2 está disponible por ahora en los paquetes de Linux.
 
 ## ¿Qué es VIGIA?
 
@@ -66,11 +77,13 @@ VIGIA es una herramienta para profesores que permite **ver y controlar en tiempo
 - **WebRTC P2P** — cuando `python3-aiortc` está instalado en el cliente, el stream de vídeo viaja directamente por UDP (H.264, con VP8 de respaldo) con latencia menor a 150 ms en LAN. Los eventos de ratón van por un DataChannel sin orden (máxima velocidad) y los de teclado por un canal fiable y en orden.
 - **Fallback automático a JPEG** — si WebRTC no está disponible o falla (incluso tras haberse establecido), el sistema vuelve automáticamente a transmisión JPEG vía Socket.IO sin interrumpir la sesión.
 - **Indicador de transporte** — un badge en el visor muestra en todo momento si el stream activo es **WebRTC P2P** (verde) o **JPEG** (gris).
+- **Pizarra sobre la pantalla del alumno** — durante el control remoto, el botón **Pizarra** abre una barra de herramientas para dibujar, escribir, marcar con formas y señalar con un puntero láser directamente sobre la pantalla del alumno.
 - **Terminal remota** — el profesor puede abrir una terminal en el equipo del alumno y ejecutar comandos de forma remota, con directorio de trabajo persistente entre comandos.
 
 ### Gestión del aula
 
 - **Bloqueo de pantalla** — bloquea teclado y ratón del alumno con un overlay a pantalla completa. El alumno no puede interactuar con su equipo mientras dura el bloqueo. El desbloqueo lo activa el profesor.
+- **Chat individual** — conversación con un alumno concreto con texto enriquecido, bloques de código y archivos en ambos sentidos.
 - **Mensajes emergentes** — envía mensajes de texto enriquecido a un alumno concreto o a toda la clase. Los mensajes aparecen en una ventana flotante en el equipo del alumno.
 - **Adjuntos en mensajes** — los mensajes pueden incluir archivos adjuntos (límite 10 MB total). Los adjuntos se guardan automáticamente en `~/Descargas` del alumno y se pueden abrir con un solo clic.
 - **Pantalla del profesor en alumnos** — comparte la pantalla del profesor en todos los equipos del aula simultáneamente, útil para explicaciones o demostraciones. Se envía como vídeo comprimido (H.264/VP8): el panel codifica una sola vez y el servidor reparte los mismos datos, así que la red del aula soporta 30 equipos sin despeinarse. Si el navegador o algún alumno no lo admiten, se usa automáticamente el envío por imágenes JPEG de siempre.
@@ -89,16 +102,15 @@ otro equipo se mantiene la selección del navegador.
 
 Si al actualizar sigue apareciendo el selector bloqueado de Chrome, **solo hace
 falta actualizar el servidor**, no los clientes. Cierra la ventana de VIGIA,
-reinstala el nuevo paquete con `sudo apt install --reinstall ./vigia-server_1.2.1_amd64.deb`
+reinstala el nuevo paquete con `sudo apt install --reinstall ./vigia-server_1.2.2_amd64.deb`
 y vuelve a abrir **VIGIA Servidor**. El instalador detiene el servicio y también
 las instancias de `/opt/vigia-server/server.py` abiertas por un lanzador anterior,
 y comprueba que la versión nueva responde antes de anunciar que está activo. También puedes abrir `http://localhost:5000/?capture=server`
 en el equipo del profesor para elegir explícitamente la captura directa.
 
-La versión **1.2.1** tiene un nombre de paquete distinto para evitar confundirla
-con descargas antiguas de 1.2. El panel muestra la versión en el título y se puede
-comprobar el proceso activo con `curl http://localhost:5000/api/version`. Debe
-devolver `{"app":"vigia-server","version":"1.2.1"}`. El lanzador ya no reutiliza
+El panel muestra la versión en el título y se puede comprobar el proceso activo
+con `curl http://localhost:5000/api/version`. Debe devolver
+`{"app":"vigia-server","version":"1.2.2"}`. El lanzador ya no reutiliza
 un puerto ocupado sin verificar la versión del servidor. Si sigue apareciendo
 el error antiguo con «sesión unknown» y el consejo de instalación duplicado,
 el proceso que responde todavía tiene el código anterior.
@@ -207,7 +219,7 @@ Los paquetes `.deb` están en [`dist/`](dist/). Descárgalos desde los botones d
 **En el equipo del profesor (servidor):**
 
 ```bash
-sudo apt install ./vigia-server_1.2.1_amd64.deb
+sudo apt install ./vigia-server_1.2.2_amd64.deb
 ```
 
 Aparece **VIGIA Servidor** en el menú de inicio. El servidor arranca automáticamente al iniciar sesión.
@@ -215,7 +227,7 @@ Aparece **VIGIA Servidor** en el menú de inicio. El servidor arranca automátic
 **En los equipos de los alumnos (cliente):**
 
 ```bash
-sudo apt install ./vigia-client_1.2.1_all.deb
+sudo apt install ./vigia-client_1.2.2_all.deb
 ```
 
 Durante la instalación se pedirá la IP del servidor (se sugiere automáticamente). El cliente arranca solo al iniciar sesión.
@@ -294,7 +306,9 @@ python3 client.py 192.168.X.X
 | Acción | Cómo |
 |---|---|
 | Ver pantalla de un alumno | Clic en la miniatura → modo **solo ver** |
-| Tomar el control | Botón de control en el visor → modo **control remoto** |
+| Tomar el control | Botón de control en el visor → modo **control remoto** (Esc va al alumno; **Esc Esc** cierra) |
+| Dibujar o señalar | En control remoto, botón **Pizarra** → herramientas en la barra lateral |
+| Chatear con un alumno | Botón **Más** de la tarjeta → **Abrir chat** |
 | Abrir terminal remota | Botón de terminal en el visor |
 | Bloquear / desbloquear | Botón de candado en la tarjeta del alumno |
 | Enviar mensaje | Botón de mensaje → escribe texto y adjunta archivos si quieres |
@@ -396,7 +410,10 @@ vigia/
 ├── build_windows.bat          — Genera los .exe con PyInstaller
 ├── vigia-server.iss           — Script Inno Setup (instalador servidor Windows)
 ├── vigia-client.iss           — Script Inno Setup (instalador cliente Windows)
-├── test_remote_control.py     — Suite de 39 tests para el control remoto
+├── vigia_overlay.py           — Pizarra transparente en el equipo del alumno (GTK)
+├── test_remote_control.py     — Tests del control remoto
+├── test_chat.py               — Tests del chat en el servidor
+├── test_*_browser.py          — Pruebas del panel en Chrome (playwright)
 ├── templates/
 │   └── dashboard.html         — Panel SPA del profesor (JS vanilla + Socket.IO)
 ├── img/
@@ -405,8 +422,8 @@ vigia/
 │   ├── icon-192.png           — Icono PWA/Chrome app
 │   └── icon-512.png
 └── dist/
-    ├── vigia-server_1.2.1_amd64.deb
-    ├── vigia-client_1.2.1_all.deb
+    ├── vigia-server_1.2.2_amd64.deb
+    ├── vigia-client_1.2.2_all.deb
     └── installers/
         ├── vigia-server-setup.exe
         └── vigia-client-setup.exe
