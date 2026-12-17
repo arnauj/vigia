@@ -24,6 +24,7 @@
     'x': '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
     'lock': '<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
     'check': '<path d="M20 6 9 17l-5-5"/>',
+    'smile': '<circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/>',
   };
   vigia.icono = (nombre, clase = '') =>
     `<svg class="i ${clase}" viewBox="0 0 24 24" aria-hidden="true">${P[nombre] || ''}</svg>`;
@@ -65,6 +66,46 @@
     s.innerHTML = `${vigia.icono('file')}<span>${vigia.esc(f.name)}</span>`;
     return s;
   };
+
+  // Emojis por categorías (los mismos que el panel, templates/dashboard.html).
+  const EMOJIS = [
+    ['😀', '😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 😉 😍 🥰 😘 😋 😜 🤪 🤓 😎 🥳 🤩 🤔 🤨 😐 😑 😶 🙄 😏 😴 😌 😮 😯 😲 😳 🥺 😢 😭 😤 😠 😡 🤯 😱 😨 😰 😥 🤗 🤫 🤭 😬 🙃 🫠 😵 🤒 🤕 🤧 😷 🥱'],
+    ['👍', '👍 👎 👌 ✌️ 🤞 🤟 🤘 👏 🙌 👐 🤲 🙏 ✍️ 💪 👀 👋 🤚 ✋ 🖐️ 👊 ✊ 🤛 🤜 ☝️ 👆 👇 👈 👉 🫶 🤝 💯 ✅ ❌ ❓ ❗ ⚠️ 🚫 ⛔ 🔥 ✨ ⭐ 🌟 💡 🎉 🎊 🏆 🥇 🎯'],
+    ['📚', '📚 📖 📝 ✏️ 🖊️ 📌 📎 📏 📐 🗂️ 📁 📄 📊 📈 🗓️ ⏰ ⏳ ⌛ 🔔 💻 🖥️ ⌨️ 🖱️ 🖨️ 💾 💿 🔌 🔋 📱 📷 🎧 🔍 🔒 🔓 🔑 🛠️ 🔧 🐞 🧪 🧮 🧠 🎓 🏫 🚀'],
+    ['❤️', '❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 💖 💬 💭 🗨️ ➡️ ⬅️ ⬆️ ⬇️ 🔄 ➕ ➖ ✖️ ➗ 🟢 🟡 🔴 🔵 ⚪ ⚫ 🆗 🆕 🆘 ℹ️ ☕ 🍕 🍎 🌈 ☀️ 🌧️ ❄️ 🐱 🐶 🦊 🐼'],
+  ];
+
+  function _selectorEmojis(pop, alElegir) {
+    // Rellena un .emoji-pop con pestañas de categorías y la rejilla.
+    pop.innerHTML = '<div class="emoji-tabs"></div><div class="emoji-grid"></div>';
+    const tabs = pop.querySelector('.emoji-tabs'), grid = pop.querySelector('.emoji-grid');
+    const mostrar = (i) => {
+      tabs.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', i === j));
+      grid.innerHTML = '';
+      EMOJIS[i][1].split(' ').forEach(e => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = e; b.title = e;
+        b.onmousedown = (ev) => ev.preventDefault();      // no robar el foco del editor
+        b.onclick = () => alElegir(e);
+        grid.appendChild(b);
+      });
+    };
+    EMOJIS.forEach(([icono], i) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = icono;
+      b.onmousedown = (ev) => ev.preventDefault();
+      b.onclick = () => mostrar(i);
+      tabs.appendChild(b);
+    });
+    mostrar(0);
+  }
+
+  function _soloEmojis(html) {
+    const t = String(html || '').replace(/<[^>]+>/g, '').replace(/&nbsp;|\s/g, '');
+    return t.length > 0 && t.length <= 16 && /^(\p{Extended_Pictographic}|\p{Emoji_Component}|‍|️)+$/u.test(t);
+  }
+  vigia.selectorEmojis = _selectorEmojis;
+  vigia.soloEmojis = _soloEmojis;
 
   // Los enlaces se abren en el navegador del sistema, no dentro de la ventana.
   document.addEventListener('click', (e) => {

@@ -21,6 +21,9 @@
   }
   .msg.prof .burbuja { border-top-left-radius: 4px; }
   .msg.yo .burbuja { background: var(--accent-soft); border-color: transparent; border-top-right-radius: 4px; }
+  .burbuja.solo-emoji { font-size: 32px; line-height: 1.2; background: none; border-color: transparent; padding: 0 4px; }
+  .btn.on { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+  .escribir .emoji-pop { left: 16px; width: 320px; }
   .burbuja .adjuntos { margin-top: 6px; }
   .burbuja .adjuntos:first-child { margin-top: 0; }
   .nota { align-self: center; font-size: 12px; color: var(--muted); font-style: italic; }
@@ -35,7 +38,7 @@
                  display: inline-flex; }
   .chip button:hover { color: var(--red); }
   .chip svg { width: 13px; height: 13px; }
-  .escribir { display: flex; align-items: flex-end; gap: 8px; padding: 10px 16px 6px;
+  .escribir { position: relative; display: flex; align-items: flex-end; gap: 8px; padding: 10px 16px 6px;
               background: var(--bg-soft); border-top: 1px solid var(--card-border); }
   #texto {
     flex: 1; resize: none; min-height: 44px; max-height: 160px; padding: 10px 12px;
@@ -61,7 +64,9 @@
   <div id="msgs"><div class="vacio">Aún no hay mensajes.<br>El profesor te escribirá aquí.</div></div>
   <div id="adj"></div>
   <div class="escribir">
+    <button class="btn icono-solo" id="emoji" type="button" title="Emojis"></button>
     <button class="btn icono-solo" id="adjuntar" type="button" title="Adjuntar archivos (o arrástralos aquí)"></button>
+    <div class="emoji-pop" id="emojis" hidden></div>
     <input type="file" id="archivo" multiple hidden>
     <textarea id="texto" rows="1" placeholder="Escribe un mensaje…"></textarea>
     <button class="btn primario" id="enviar" type="button"></button>
@@ -72,6 +77,7 @@
   const $ = (id) => document.getElementById(id);
   $('ico').innerHTML = vigia.icono('message-circle');
   $('adjuntar').innerHTML = vigia.icono('paperclip');
+  $('emoji').innerHTML = vigia.icono('smile');
   $('enviar').innerHTML = `${vigia.icono('send')} Enviar`;
   const MAX = 10 * 1024 * 1024;
   let pendientes = [];          // [{name, type, size, data}]
@@ -88,7 +94,7 @@
     div.className = `msg ${prof ? 'prof' : 'yo'}`;
     div.innerHTML = `<div class="meta">${prof ? 'Profesor' : 'Tú'} · ${vigia.esc(m.ts || '')}</div>`;
     const b = document.createElement('div');
-    b.className = 'burbuja rico';
+    b.className = 'burbuja rico' + (!m.files?.length && vigia.soloEmojis(m.html) ? ' solo-emoji' : '');
     if (m.html) { const c = document.createElement('div'); c.innerHTML = vigia.sanear(m.html); b.appendChild(c); }
     if (m.files?.length) {
       const l = document.createElement('div'); l.className = 'adjuntos';
@@ -152,6 +158,7 @@
     vigia.enviar({ ev: 'chat_enviar', text: texto, files: pendientes });
     $('texto').value = ''; ajustarAlto();
     pendientes = []; pintarPendientes();
+    cerrarEmojis();
     $('texto').focus();
   }
 
@@ -159,6 +166,25 @@
     const t = $('texto'); t.style.height = 'auto';
     t.style.height = Math.min(160, Math.max(44, t.scrollHeight + 2)) + 'px';
   }
+
+  // ── Emojis: se insertan donde está el cursor del campo de texto ──
+  function cerrarEmojis() { $('emojis').hidden = true; $('emoji').classList.remove('on'); }
+  $('emoji').onmousedown = (e) => e.preventDefault();
+  $('emoji').onclick = () => {
+    if (!$('emojis').hidden) { cerrarEmojis(); return; }
+    if (!$('emojis').firstChild) vigia.selectorEmojis($('emojis'), (emo) => {
+      const t = $('texto');
+      t.focus();
+      t.setRangeText(emo, t.selectionStart, t.selectionEnd, 'end');
+      ajustarAlto();
+    });
+    $('emojis').hidden = false;
+    $('emoji').classList.add('on');
+  };
+  document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('#emojis, #emoji')) cerrarEmojis();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') cerrarEmojis(); });
 
   $('enviar').onclick = enviar;
   $('adjuntar').onclick = () => $('archivo').click();
