@@ -183,6 +183,14 @@ class CliBackend:
         self.index = index if 0 < index <= len(self._mons) else 0
         self._geom = None
 
+    def zona_logica(self):
+        """Zona lógica de lo capturado: el monitor elegido, o None si es el
+        escritorio entero (el caso del cliente)."""
+        if not self.index:
+            return None
+        mons = self.monitors()
+        return mons[self.index] if self.index < len(mons) else None
+
     def _recortar(self, img):
         mons = self.monitors()
         if not self.index or self.index >= len(mons):
@@ -396,6 +404,9 @@ class _SharedPipeWire:
     def monitor(self):
         with _pw_grab_lock:
             return self._b.monitor()
+
+    def zona_logica(self):
+        return self._b.zona_logica() if hasattr(self._b, 'zona_logica') else None
 
     def grab(self, max_age=0.0):
         with _pw_grab_lock:

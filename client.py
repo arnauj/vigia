@@ -458,6 +458,9 @@ _mon_top    = 0      # offset Y del monitor capturado en el espacio virtual X11
 _mon_width  = 1920   # ancho del monitor capturado (para normalizar coords abs)
 _mon_height = 1080   # alto  del monitor capturado (para normalizar coords abs)
 _mon_valido = False  # True cuando la geometría viene de una captura real
+_mon_zona   = None   # zona LÓGICA del monitor capturado (portal), si se conoce
+_mapa_abs   = None   # (zona, escritorio) para el ratón absoluto de uinput
+_mapa_abs_ts = 0.0
 
 # Inyección de input absoluto en Wayland vía demonio uinput root (vigia_input).
 # Resuelve el bug del ratón pegado en la esquina (ydotool no tiene eje absoluto).
@@ -489,7 +492,12 @@ def _start_overlay_proc() -> bool:
     global _overlay_proc
     if _overlay_proc and _overlay_proc.poll() is None:
         return True
-    mon = screen_capture.get_monitor_geometry()
+    if _ES_WAYLAND and _mon_zona:
+        # Zona LÓGICA del monitor compartido (portal): la del vídeo va en
+        # píxeles físicos y con escalado HiDPI la ventana se salía de la pantalla.
+        mon = _mon_zona
+    else:
+        mon = screen_capture.get_monitor_geometry()
     l = mon.get('left', 0); t = mon.get('top', 0)
     w = mon['width'];       h = mon['height']
     script = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vigia_overlay.py')
@@ -764,6 +772,7 @@ _BTN_MAP_YDO = {'left': 0x00, 'right': 0x01, 'middle': 0x02}
 #   - Race conditions en pynput (controladores Xlib no thread-safe entre hilos)
 #   - Movimientos de ratón estancados por HOL blocking en el DataChannel
 _input_q: queue.Queue = queue.Queue(maxsize=400)
+_input_ultimo_q = -1   # secuencia (q) del último evento ejecutado; ver _input_worker
 
 def _input_worker():
     """Hilo dedicado: ejecuta eventos de entrada uno a uno, en orden."""
@@ -803,6 +812,16 @@ def _input_worker():
                         break
                 if len(chars) > 1:
                     data = dict(data, char=''.join(chars))
+            # El ratón viaja por un canal SIN orden y clics/teclas por otro
+            # ordenado: un movimiento más viejo que el último evento ejecutado
+            # movería el cursor hacia atrás (p. ej. con el botón ya pulsado).
+            global _input_ultimo_q
+            q = data.get('q')
+            if isinstance(q, int):
+                if tipo == 'mousemove' and q <= _input_ultimo_q:
+                    continue
+                if q > _input_ultimo_q:
+                    _input_ultimo_q = q
             _procesar_input(data)
         except Exception:
             pass
@@ -854,6 +873,7 @@ _view_options = {}
 _cola_profesor      = queue.Queue(maxsize=2)
 _cola_bloqueo       = queue.Queue(maxsize=10)
 _cola_mensajes      = queue.Queue(maxsize=20)
+_cola_chat          = queue.Queue(maxsize=100)
 _cola_clipboard_req = queue.Queue(maxsize=1)
 _cola_clipboard_res = queue.Queue(maxsize=1)
 _cola_overlay       = queue.Queue(maxsize=300)
@@ -1144,6 +1164,7 @@ if WEBRTC_OK:
                 _mon_width  = mon.get('width',  _mon_width)
                 _mon_height = mon.get('height', _mon_height)
                 _mon_valido = True
+                _anotar_zona(self._cap)
                 if hasattr(self._cap, 'grab_raw'):
                     # Vía rápida (PipeWire en Wayland, mss en X11): frame BGRx
                     # crudo, sin PIL. Igual que RustDesk: captura nativa → swscale.
@@ -1245,6 +1266,7 @@ def bucle_capturas():
             _mon_width  = orig_w
             _mon_height = orig_h
             _mon_valido = True
+            _anotar_zona(cap)
 
             img = None
             if send_live:
@@ -1348,21 +1370,109 @@ def _procesar_input_ydo(tipo, data, x, y):
         _ydo_sync('key', *args)
 
 
+def _fraccion(data):
+    """Posición del ratón como fracción 0..1 de la imagen del alumno.
+
+    El panel nuevo la manda ya calculada (nx, ny); con uno antiguo se deduce de
+    los píxeles x, y sobre el tamaño del monitor capturado."""
+    try:
+        if data.get('nx') is not None and data.get('ny') is not None:
+            fx, fy = float(data['nx']), float(data['ny'])
+        else:
+            fx = int(data.get('x', 0)) / max(1, _mon_width or 1920)
+            fy = int(data.get('y', 0)) / max(1, _mon_height or 1080)
+    except (TypeError, ValueError):
+        fx = fy = 0.0
+    return min(1.0, max(0.0, fx)), min(1.0, max(0.0, fy))
+
+
+def _px_desde_fraccion(data):
+    """(x, y) en píxeles del espacio de entrada (X11/Windows): offset del
+    monitor capturado + fracción × su tamaño."""
+    fx, fy = _fraccion(data)
+    w = _mon_width or 1920
+    h = _mon_height or 1080
+    return (_mon_left + min(w - 1, round(fx * w)),
+            _mon_top + min(h - 1, round(fy * h)))
+
+
+def _anotar_zona(cap):
+    """Guarda la zona lógica del monitor capturado; si cambia, recalcula el
+    mapa del ratón absoluto en segundo plano."""
+    global _mon_zona
+    try:
+        zona = cap.zona_logica() if hasattr(cap, 'zona_logica') else None
+    except Exception:
+        zona = None
+    if zona != _mon_zona:
+        _mon_zona = zona
+        if _ES_WAYLAND:
+            threading.Thread(target=_actualizar_mapa_abs, args=(True,),
+                             daemon=True).start()
+
+
+def _calcular_mapa_abs():
+    """(zona del monitor capturado, caja de todo el escritorio), lógicas.
+
+    KWin reparte el eje ABSOLUTO del dispositivo uinput (0..32767) por TODO el
+    escritorio, pero PipeWire captura UN monitor: con dos pantallas (o un
+    proyector) el cursor caía desplazado respecto a lo que ve el profesor.
+    Devuelve None si solo hay un monitor o no se sabe (mapeo directo)."""
+    try:
+        mons = screen_capture.wayland_monitors()
+    except Exception:
+        mons = []
+    if len(mons) < 2:
+        return None
+    caja = screen_capture.caja_total(mons)
+    zona = _mon_zona
+    if zona is None:
+        # El portal no dijo qué monitor es: deducirlo por la relación de
+        # aspecto del vídeo (con varios candidatos, el principal).
+        ar = (_mon_width or 1) / max(1, _mon_height or 1)
+        cand = [m for m in mons
+                if abs(m['width'] / max(1, m['height']) - ar) < 0.01 * ar]
+        if len(cand) > 1:
+            cand = [m for m in cand if m.get('primary')] or []
+        zona = cand[0] if len(cand) == 1 else None
+    if zona is None or zona == caja:
+        return None
+    return zona, caja
+
+
+def _actualizar_mapa_abs(forzar=False):
+    """Recalcula el mapa (como mucho cada 10 s; consulta KWin/kscreen-doctor)."""
+    global _mapa_abs, _mapa_abs_ts
+    if not forzar and time.monotonic() - _mapa_abs_ts < 10.0:
+        return
+    _mapa_abs_ts = time.monotonic()
+    try:
+        _mapa_abs = _calcular_mapa_abs()
+    except Exception as e:
+        print(f"  [!] Geometría de monitores para el ratón: {e}")
+        _mapa_abs = None
+    if _mapa_abs:
+        z, c = _mapa_abs
+        print(f"[*] Ratón remoto: monitor {z['width']}×{z['height']}+{z['left']}+{z['top']} "
+              f"dentro de un escritorio {c['width']}×{c['height']}")
+
+
 def _procesar_pointer_vigia(tipo, data):
     """Enruta eventos de ratón al demonio uinput absoluto (vigia_input).
 
-    El dashboard envía x,y en píxeles del frame capturado (0..ancho_monitor).
-    Se normaliza a 0..ABS_MAX, que KWin mapea a toda la pantalla → mapeo 1:1
-    (sin el salto a la esquina de ydotool). Devuelve True si se inyectó.
+    La posición (fracción de la imagen capturada) se lleva a 0..ABS_MAX, que
+    KWin reparte por TODO el escritorio. Si se captura un solo monitor de
+    varios, se sitúa dentro de la caja del escritorio (ver _calcular_mapa_abs).
+    Devuelve True si se inyectó.
     """
-    try:
-        px = int(data.get('x', 0)); py = int(data.get('y', 0))
-    except (TypeError, ValueError):
-        px = py = 0
-    w = _mon_width or 1920
-    h = _mon_height or 1080
-    xn = max(0, min(_VI_ABS_MAX, round(px * _VI_ABS_MAX / max(1, w))))
-    yn = max(0, min(_VI_ABS_MAX, round(py * _VI_ABS_MAX / max(1, h))))
+    fx, fy = _fraccion(data)
+    mapa = _mapa_abs
+    if mapa:
+        zona, caja = mapa
+        fx = (zona['left'] - caja['left'] + fx * zona['width']) / max(1, caja['width'])
+        fy = (zona['top'] - caja['top'] + fy * zona['height']) / max(1, caja['height'])
+    xn = max(0, min(_VI_ABS_MAX, round(fx * _VI_ABS_MAX)))
+    yn = max(0, min(_VI_ABS_MAX, round(fy * _VI_ABS_MAX)))
     if tipo == 'mousemove':
         return _VIGIA_INPUT.move(xn, yn)
     if tipo == 'scroll':
@@ -1372,6 +1482,10 @@ def _procesar_pointer_vigia(tipo, data):
         _VIGIA_INPUT.move(xn, yn)
         return _VIGIA_INPUT.button(data.get('button', 'left'), 1)
     if tipo == 'mouseup':
+        # Soltar donde dice el panel: si el último movimiento se perdió (canal
+        # sin retransmisión), el arrastre terminaría en otro sitio.
+        if data.get('nx') is not None or 'x' in data:
+            _VIGIA_INPUT.move(xn, yn)
         return _VIGIA_INPUT.button(data.get('button', 'left'), 0)
     return False
 
@@ -1438,13 +1552,9 @@ def _procesar_teclado_vigia(tipo, data):
 def _procesar_input(data):
     """Ejecuta un evento de entrada. Llamar SOLO desde el hilo _input_worker."""
     tipo = data.get('type', '')
-    try:
-        # Sumar offset del monitor para convertir coords relativas al monitor
-        # capturado en coordenadas absolutas del espacio virtual X11
-        x = int(data.get('x', 0)) + _mon_left
-        y = int(data.get('y', 0)) + _mon_top
-    except:
-        x = y = 0
+    # Coordenadas absolutas del espacio virtual (X11/Windows): offset del
+    # monitor capturado + fracción de la imagen × su tamaño.
+    x, y = _px_desde_fraccion(data)
 
     # Ratón en Wayland: SIEMPRE vía vigia_input (uinput absoluto). Si el demonio
     # estuviera caído, _send devuelve False y caemos a ydotool/pynput.
@@ -1626,6 +1736,11 @@ def on_viewer_start(data):
         on_config_update(data['config'])
     _capture_wake.set()
     print(f"[*] El profesor está observando/controlando.")
+    global _input_ultimo_q
+    _input_ultimo_q = -1   # el panel empieza a numerar de nuevo
+    if _ES_WAYLAND and _VIGIA_INPUT is not None:
+        # La disposición de monitores puede haber cambiado (proyector, etc.).
+        threading.Thread(target=_actualizar_mapa_abs, daemon=True).start()
     # Enviar resolución real de pantalla para que el profesor mapee coordenadas
     # correctamente. Se usa la geometría que ya conoce el bucle de captura: abrir
     # un capturador nuevo aquí costaba un handshake completo del portal
@@ -1689,6 +1804,25 @@ def on_quit_app(_data):
 
 @sio.on('show_message')
 def on_show_message(data): _cola_mensajes.put_nowait(data)
+
+def _encolar_chat(item):
+    try:
+        _cola_chat.put_nowait(item)
+    except queue.Full:
+        pass
+
+@sio.on('chat_open')
+def on_chat_open(data):
+    _encolar_chat({'op': 'open', 'messages': (data or {}).get('messages', [])})
+
+@sio.on('chat_message')
+def on_chat_message(data):
+    if (data or {}).get('msg'):
+        _encolar_chat({'op': 'msg', 'msg': data['msg']})
+
+@sio.on('chat_close')
+def on_chat_close(_data=None):
+    _encolar_chat({'op': 'close'})
 
 @sio.on('lock_screen')
 def on_lock_screen(_data): _cola_bloqueo.put_nowait(True)
@@ -2015,10 +2149,14 @@ class _VentanaProfesor:
 
     def destruir(self): self.top.destroy()
 
-def _render_html_mensaje(txt, html_src):
+def _render_html_mensaje(txt, html_src, prefijo=''):
     """Renderiza un subconjunto de HTML (negrita, cursiva, subrayado, listas,
-    enlaces, títulos, colores) en un tk.Text usando tags de estilo.
-    Es el formato que genera el compositor contenteditable del dashboard."""
+    enlaces, títulos, colores, código) en un tk.Text usando tags de estilo.
+    Es el formato que genera el compositor contenteditable del dashboard.
+
+    `prefijo` distingue los tags de cada llamada: el chat pinta muchos mensajes
+    en el MISMO Text y, sin él, el estilo «st0» de un mensaje nuevo cambiaba el
+    de los anteriores. Los bloques <pre> salen con aspecto de consola."""
     from html.parser import HTMLParser
 
     class _R(HTMLParser):
@@ -2027,7 +2165,7 @@ def _render_html_mensaje(txt, html_src):
         def __init__(self):
             super().__init__(convert_charrefs=True)
             self.bold = 0; self.italic = 0; self.under = 0
-            self.strike = 0; self.mono = 0; self.pre = 0
+            self.strike = 0; self.mono = 0; self.pre = 0; self.bloque = 0
             self.sizes = [12]; self.colors = ['#e2e8f0']
             self.lists = []          # [tipo, contador] por nivel (ul/ol)
             self.href = None; self._nlink = 0
@@ -2048,7 +2186,7 @@ def _render_html_mensaje(txt, html_src):
                    self.strike > 0, self.mono > 0, self.sizes[-1], self.colors[-1])
             name = self.tags.get(key)
             if name is None:
-                name = f'st{len(self.tags)}'
+                name = f'{prefijo}st{len(self.tags)}'
                 fam = 'DejaVu Sans Mono' if self.mono else 'Segoe UI'
                 style = (('bold ' if self.bold else '') +
                          ('italic' if self.italic else '')).strip() or 'normal'
@@ -2061,15 +2199,19 @@ def _render_html_mensaje(txt, html_src):
                                   overstrike=bool(self.strike))
                 self.tags[key] = name
             tags = (name,)
+            if self.bloque:
+                tags += ('vigia_consola',)
+            elif self.mono:
+                tags += ('vigia_codigo',)
             if self.href:
-                ln = f'lnk{self._nlink}'; self._nlink += 1
+                ln = f'{prefijo}lnk{self._nlink}'; self._nlink += 1
                 txt.tag_configure(ln, foreground='#6ea8ff', underline=True)
                 url = self.href
                 txt.tag_bind(ln, '<Button-1>',
                              lambda _e, u=url: __import__('webbrowser').open(u))
                 txt.tag_bind(ln, '<Enter>', lambda _e: txt.config(cursor='hand2'))
                 txt.tag_bind(ln, '<Leave>', lambda _e: txt.config(cursor=''))
-                tags = (name, ln)
+                tags = tags + (ln,)
             txt.insert('end', s, tags)
 
         @staticmethod
@@ -2090,8 +2232,8 @@ def _render_html_mensaje(txt, html_src):
             elif tag in ('s', 'strike', 'del'): self.strike += 1; undo.append('strike')
             elif tag in ('code', 'tt', 'kbd'): self.mono += 1; undo.append('mono')
             elif tag == 'pre':
-                self._nl(); self.mono += 1; self.pre += 1
-                undo += ['mono', 'pre']
+                self._nl(); self.mono += 1; self.pre += 1; self.bloque += 1
+                undo += ['mono', 'pre', 'bloque']
             elif tag in self._H:
                 self._nl(); self.bold += 1; self.sizes.append(self._H[tag])
                 undo += ['bold', 'size']
@@ -2131,6 +2273,7 @@ def _render_html_mensaje(txt, html_src):
                         elif op == 'strike': self.strike -= 1
                         elif op == 'mono': self.mono -= 1
                         elif op == 'pre': self.pre -= 1
+                        elif op == 'bloque': self.bloque -= 1
                         elif op == 'size': self.sizes.pop()
                         elif op == 'color': self.colors.pop()
                         elif op == 'list': self.lists and self.lists.pop()
@@ -2151,7 +2294,255 @@ def _render_html_mensaje(txt, html_src):
                 s = s.lstrip(' ')
             self._emit(s)
 
+    # Consola (bloques <pre>) y código en línea: fondo propio, por encima del
+    # color de cada tramo (tag_raise: gana el tag más alto).
+    txt.tag_configure('vigia_consola', background='#0b0f17', foreground='#7ee787',
+                      font=('DejaVu Sans Mono', 11), lmargin1=12, lmargin2=12,
+                      rmargin=12, spacing1=1, spacing3=1)
+    txt.tag_configure('vigia_codigo', background='#2a2f45', foreground='#f8c58c')
     _R().feed(html_src)
+    txt.tag_raise('vigia_codigo')
+    txt.tag_raise('vigia_consola')
+
+
+def _guardar_adjunto(att, descargas=None):
+    """Guarda un adjunto {name, data base64} en Descargas sin pisar nada y
+    devuelve la ruta."""
+    import pathlib
+    descargas = descargas or platform_utils.get_downloads_dir()
+    nombre = os.path.basename(str(att.get('name') or 'archivo')) or 'archivo'
+    dest = descargas / nombre
+    counter = 1
+    while dest.exists():
+        p = pathlib.Path(nombre)
+        dest = descargas / f"{p.stem}_{counter}{p.suffix}"
+        counter += 1
+    dest.write_bytes(base64.b64decode(att['data']))
+    return dest
+
+
+class _VentanaChat:
+    """Conversación con el profesor (chat). La abre el profesor; el alumno
+    responde con texto, bloques de código y archivos.
+
+    Enter envía (Mayús+Enter: salto de línea). En modo «Código» Enter hace
+    salto de línea (se escribe código) y Ctrl+Enter envía. No va siempre
+    encima: un mensaje nuevo del profesor la trae al frente un momento."""
+
+    BG, BG2, FG, MUTED = '#1a1d27', '#252840', '#e2e8f0', '#718096'
+    MAX_BYTES = 10 * 1024 * 1024
+
+    def __init__(self, root):
+        import tkinter.font as tkfont
+        self.root = root
+        self._n = 0                 # contador de mensajes (prefijo de tags)
+        self._vistos = set()        # ids ya pintados
+        self._adjuntos = []         # [(ruta, tamaño)] pendientes de enviar
+        self._codigo = tk.BooleanVar(value=False)
+        t = self.top = tk.Toplevel(root)
+        t.title('Chat con el profesor')
+        t.configure(bg=self.BG)
+        t.geometry('560x600')
+        t.minsize(380, 360)
+        t.protocol('WM_DELETE_WINDOW', self.ocultar)
+
+        cab = tk.Frame(t, bg=self.BG, padx=14, pady=10)
+        cab.pack(fill='x')
+        tk.Label(cab, text='💬 Chat con el profesor', bg=self.BG, fg=self.FG,
+                 font=('Segoe UI', 13, 'bold')).pack(side='left')
+
+        marco = tk.Frame(t, bg=self.BG, padx=10)
+        marco.pack(fill='both', expand=True)
+        sb = tk.Scrollbar(marco)
+        sb.pack(side='right', fill='y')
+        self.txt = tk.Text(marco, bg=self.BG, fg=self.FG, wrap='word',
+                           font=('Segoe UI', 11), relief='flat',
+                           highlightthickness=0, padx=6, pady=6,
+                           yscrollcommand=sb.set, cursor='arrow')
+        self.txt.pack(side='left', fill='both', expand=True)
+        sb.config(command=self.txt.yview)
+        try:
+            self.txt.config(tabs=(tkfont.Font(font=self.txt['font']).measure('    '),))
+        except Exception:
+            pass
+        self.txt.tag_configure('cab_prof', foreground='#6ea8ff',
+                               font=('Segoe UI', 9, 'bold'), spacing1=10)
+        self.txt.tag_configure('cab_yo', foreground='#68d391',
+                               font=('Segoe UI', 9, 'bold'), spacing1=10)
+        self.txt.tag_configure('nota', foreground=self.MUTED,
+                               font=('Segoe UI', 9, 'italic'))
+        self.txt.config(state='disabled')
+
+        pie = tk.Frame(t, bg=self.BG, padx=10, pady=8)
+        pie.pack(fill='x')
+        barra = tk.Frame(pie, bg=self.BG)
+        barra.pack(fill='x')
+        tk.Checkbutton(barra, text='Código (consola)', variable=self._codigo,
+                       command=self._cambiar_modo, bg=self.BG, fg=self.FG,
+                       selectcolor=self.BG2, activebackground=self.BG,
+                       activeforeground=self.FG, font=('Segoe UI', 9)
+                       ).pack(side='left')
+        tk.Button(barra, text='📎 Adjuntar', command=self._elegir_archivos,
+                  bg=self.BG2, fg=self.FG, relief='flat',
+                  font=('Segoe UI', 9)).pack(side='left', padx=6)
+        self.lbl_adj = tk.Label(barra, text='', bg=self.BG, fg=self.MUTED,
+                                font=('Segoe UI', 8), anchor='w')
+        self.lbl_adj.pack(side='left', fill='x', expand=True)
+        fila = tk.Frame(pie, bg=self.BG)
+        fila.pack(fill='x', pady=(6, 0))
+        self.entrada = tk.Text(fila, height=3, wrap='word', bg=self.BG2,
+                               fg=self.FG, insertbackground=self.FG,
+                               relief='flat', font=('Segoe UI', 11),
+                               padx=6, pady=4)
+        self.entrada.pack(side='left', fill='x', expand=True)
+        tk.Button(fila, text='Enviar', command=self.enviar, bg='#4f8ef7',
+                  fg='white', relief='flat', font=('Segoe UI', 10, 'bold'),
+                  padx=14).pack(side='left', padx=(8, 0), fill='y')
+        self.entrada.bind('<Return>', self._tecla_enter)
+        self.entrada.bind('<Control-Return>', lambda _e: (self.enviar(), 'break')[1])
+        self.entrada.focus_set()
+
+    # ── Entrada ──────────────────────────────────────────────────────────────
+    def _cambiar_modo(self):
+        codigo = self._codigo.get()
+        self.entrada.config(font=('DejaVu Sans Mono', 11) if codigo else ('Segoe UI', 11),
+                            fg='#7ee787' if codigo else self.FG,
+                            bg='#0b0f17' if codigo else self.BG2,
+                            height=6 if codigo else 3)
+        self.entrada.focus_set()
+
+    def _tecla_enter(self, e):
+        if self._codigo.get() or (e.state & 0x1):    # código o Mayús: salto
+            return None
+        self.enviar()
+        return 'break'
+
+    def _elegir_archivos(self):
+        from tkinter import filedialog
+        rutas = filedialog.askopenfilenames(parent=self.top, title='Adjuntar archivos')
+        total = sum(t for _r, t in self._adjuntos)
+        for r in rutas or ():
+            try:
+                tam = os.path.getsize(r)
+            except OSError:
+                continue
+            if total + tam > self.MAX_BYTES:
+                self._nota(f'⚠ Límite de 10 MB: no se adjunta {os.path.basename(r)}')
+                continue
+            self._adjuntos.append((r, tam))
+            total += tam
+        self._pintar_adjuntos()
+
+    def _pintar_adjuntos(self):
+        nombres = [os.path.basename(r) for r, _t in self._adjuntos]
+        self.lbl_adj.config(text=('📄 ' + ', '.join(nombres)) if nombres else '')
+
+    def enviar(self):
+        texto = self.entrada.get('1.0', 'end-1c')
+        adjuntos = list(self._adjuntos)
+        if not texto.strip() and not adjuntos:
+            return
+        codigo = self._codigo.get()
+        self.entrada.delete('1.0', 'end')
+        self._adjuntos = []
+        self._pintar_adjuntos()
+
+        def _tarea():
+            files = []
+            for ruta, tam in adjuntos:
+                try:
+                    with open(ruta, 'rb') as f:
+                        files.append({'name': os.path.basename(ruta), 'size': tam,
+                                      'type': 'application/octet-stream',
+                                      'data': base64.b64encode(f.read()).decode()})
+                except OSError as e:
+                    print(f"  [!] Chat: no se pudo leer {ruta}: {e}")
+            try:
+                sio.emit('chat_reply', {'text': texto, 'code': codigo, 'files': files})
+            except Exception as e:
+                print(f"  [!] Chat: no se pudo enviar: {e}")
+        # Leer y codificar archivos grandes fuera del hilo de Tk.
+        threading.Thread(target=_tarea, daemon=True).start()
+
+    # ── Conversación ─────────────────────────────────────────────────────────
+    def _nota(self, texto):
+        self.txt.config(state='normal')
+        self.txt.insert('end', texto + '\n', ('nota',))
+        self.txt.config(state='disabled')
+        self.txt.see('end')
+
+    def cargar(self, mensajes):
+        self.txt.config(state='normal')
+        self.txt.delete('1.0', 'end')
+        self.txt.config(state='disabled')
+        self._vistos.clear()
+        for m in mensajes or []:
+            self.agregar(m, guardar=False)
+
+    def agregar(self, msg, guardar=True):
+        mid = msg.get('id')
+        if mid is not None and mid in self._vistos:
+            return
+        self._vistos.add(mid)
+        self._n += 1
+        t = self.txt
+        t.config(state='normal')
+        if t.index('end-1c') != '1.0':
+            t.insert('end', '\n')
+        prof = msg.get('from') == 'prof'
+        t.insert('end', ('Profesor' if prof else 'Tú') + f"  ·  {msg.get('ts', '')}\n",
+                 ('cab_prof' if prof else 'cab_yo',))
+        cuerpo = msg.get('html') or ''
+        if cuerpo:
+            try:
+                _render_html_mensaje(t, cuerpo, prefijo=f'm{self._n}_')
+            except Exception:
+                t.insert('end', re.sub(r'<[^>]+>', '', cuerpo))
+        for att in msg.get('files') or []:
+            if not t.index('end-1c').endswith('.0'):
+                t.insert('end', '\n')
+            nombre = att.get('name', 'archivo')
+            if att.get('data') and guardar and prof:
+                try:
+                    dest = _guardar_adjunto(att)
+                    b = tk.Button(t, text=f'📄 {nombre}  (abrir)', bg=self.BG2,
+                                  fg=self.FG, relief='flat', font=('Segoe UI', 9),
+                                  cursor='hand2',
+                                  command=lambda p=dest: platform_utils.open_file(p))
+                    t.window_create('end', window=b)
+                    t.insert('end', f'  → {dest}\n', ('nota',))
+                except Exception as e:
+                    t.insert('end', f'⚠ No se pudo guardar {nombre}: {e}\n', ('nota',))
+            else:
+                t.insert('end', f'📄 {nombre}\n', ('nota',))
+        t.config(state='disabled')
+        t.see('end')
+        if prof and guardar:
+            self.mostrar(avisar=True)
+
+    def mostrar(self, avisar=False):
+        try:
+            self.top.deiconify()
+            self.top.lift()
+            if avisar:
+                # Al frente un momento, sin quedarse siempre encima.
+                self.top.attributes('-topmost', True)
+                self.top.after(400, lambda: self.top.attributes('-topmost', False))
+                self.top.bell()
+        except tk.TclError:
+            pass
+
+    def ocultar(self):
+        try:
+            self.top.withdraw()
+        except tk.TclError:
+            pass
+
+    def destruir(self):
+        try:
+            self.top.destroy()
+        except tk.TclError:
+            pass
 
 
 class _VentanaMensaje:
@@ -2192,13 +2583,7 @@ class _VentanaMensaje:
                          anchor='w', pady=(10 if body_text else 0, 4))
             for att in adjuntos:
                 try:
-                    dest = descargas / att['name']
-                    counter = 1
-                    while dest.exists():
-                        p = pathlib.Path(att['name'])
-                        dest = descargas / f"{p.stem}_{counter}{p.suffix}"
-                        counter += 1
-                    dest.write_bytes(base64.b64decode(att['data']))
+                    dest = _guardar_adjunto(att, descargas)
                     def _abrir(p=dest):
                         platform_utils.open_file(p)
                     fila = tk.Frame(c, bg='#1a1d27')
@@ -2352,12 +2737,81 @@ class _VentanaPizarra:
             fill=color, font=('Segoe UI', fs, 'bold')
         )
 
+    # ── Comandos nuevos del panel (coordenadas normalizadas, formas, deshacer,
+    # láser). Cada elemento lleva el tag «i<id>» para poder deshacerlo.
+    def comando(self, d):
+        if not self._visible:
+            return
+        tipo = d.get('type', '')
+        W = max(1, self.canvas.winfo_width())
+        H = max(1, self.canvas.winfo_height())
+        n = d.get('n') if isinstance(d.get('n'), (list, tuple)) else None
+        tag = f"i{d.get('id')}" if d.get('id') is not None else ''
+        color = str(d.get('color') or '#ff3b30')
+        try:
+            ancho = max(1, int(float(d.get('size', 6))))
+        except (TypeError, ValueError):
+            ancho = 6
+        c = self.canvas
+        try:
+            if tipo == 'overlay_clear':
+                c.delete('all')
+            elif tipo == 'overlay_undo':
+                if tag:
+                    c.delete(tag)
+            elif tipo == 'overlay_laser' and n and len(n) >= 2:
+                x, y = float(n[0]) * W, float(n[1]) * H
+                pid = c.create_oval(x - 7, y - 7, x + 7, y + 7, fill='#ff2d55', outline='')
+                c.after(700, lambda: c.delete(pid))
+            elif tipo == 'overlay_draw':
+                if n and len(n) >= 4:
+                    x0, y0, x1, y1 = n[0] * W, n[1] * H, n[2] * W, n[3] * H
+                else:
+                    x0, y0, x1, y1 = (float(d.get(k, 0)) for k in ('x0', 'y0', 'x1', 'y1'))
+                # Tk no tiene transparencia por elemento: el rotulador se
+                # simula con un punteado.
+                extra = {'stipple': 'gray50'} if float(d.get('alpha', 1) or 1) < 1 else {}
+                c.create_line(x0, y0, x1 + (0.5 if (x0, y0) == (x1, y1) else 0), y1,
+                              fill=color, width=ancho, capstyle='round', tags=tag, **extra)
+            elif tipo == 'overlay_text':
+                if n and len(n) >= 2:
+                    x, y = n[0] * W, n[1] * H
+                else:
+                    x, y = float(d.get('x', 0)), float(d.get('y', 0))
+                c.create_text(x, y, text=str(d.get('text', ''))[:200], anchor='nw', fill=color,
+                              font=('Segoe UI', max(14, ancho * 3), 'bold'), tags=tag)
+            elif tipo == 'overlay_shape' and n and len(n) >= 4:
+                x0, y0, x1, y1 = n[0] * W, n[1] * H, n[2] * W, n[3] * H
+                forma = d.get('shape')
+                if forma == 'rect':
+                    c.create_rectangle(x0, y0, x1, y1, outline=color, width=ancho, tags=tag)
+                elif forma == 'ellipse':
+                    c.create_oval(x0, y0, x1, y1, outline=color, width=ancho, tags=tag)
+                elif forma in ('line', 'arrow'):
+                    c.create_line(x0, y0, x1, y1, fill=color, width=ancho, capstyle='round',
+                                  arrow='last' if forma == 'arrow' else 'none',
+                                  arrowshape=(ancho * 4, ancho * 5, ancho * 2), tags=tag)
+        except (tk.TclError, TypeError, ValueError) as e:
+            print(f"  [!] Pizarra: comando no válido ({tipo}): {e}")
+
 def ejecutar_interfaz():
     root = tk.Tk(); root.withdraw(); v_prof = None; v_bloq = None; v_pizarra = None
+    v_chat = None
     overlay_activa = False
     def check():
-        nonlocal v_prof, v_bloq, v_pizarra, overlay_activa
+        nonlocal v_prof, v_bloq, v_pizarra, overlay_activa, v_chat
         try:
+            while not _cola_chat.empty():
+                d = _cola_chat.get_nowait()
+                if d['op'] == 'close':
+                    if v_chat: v_chat.destruir(); v_chat = None
+                    continue
+                if not v_chat: v_chat = _VentanaChat(root)
+                if d['op'] == 'open':
+                    v_chat.cargar(d.get('messages'))
+                    v_chat.mostrar(avisar=True)
+                else:
+                    v_chat.agregar(d['msg'])
             while not _cola_profesor.empty():
                 d = _cola_profesor.get_nowait()
                 if d.get('activa'):
@@ -2400,18 +2854,8 @@ def ejecutar_interfaz():
                 else:
                     if overlay_activa:
                         if v_pizarra and v_pizarra.visible():
-                            # Procesar comandos de dibujo en pizarra tkinter (Windows)
-                            if tipo == 'overlay_draw':
-                                v_pizarra.dibujar(
-                                    d.get('x0', 0), d.get('y0', 0),
-                                    d.get('x1', 0), d.get('y1', 0),
-                                    d.get('color', '#ff3b30'), d.get('size', 6))
-                            elif tipo == 'overlay_text':
-                                v_pizarra.texto(
-                                    d.get('x', 0), d.get('y', 0),
-                                    d.get('text', ''), d.get('color', '#ff3b30'), d.get('size', 6))
-                            elif tipo == 'overlay_clear':
-                                v_pizarra.limpiar()
+                            # Pizarra tkinter (Windows)
+                            v_pizarra.comando(d)
                         else:
                             _send_overlay_cmd(d)     # Linux GTK
             while not _cola_clipboard_req.empty():

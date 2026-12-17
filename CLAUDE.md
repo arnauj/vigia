@@ -33,7 +33,7 @@ python3 client.py [ip_servidor] [puerto]
 bash instalar.sh                               # Instalador gráfico tkinter (servidor o cliente)
 bash instalar_servidor.sh                      # Instala deps Python + desktop (sin arranque automático)
 bash instalar_cliente.sh [IP_DEL_SERVIDOR]     # Idem para alumnos; auto-detecta X.X.X.2 si no se pasa IP
-bash build_debs.sh                             # Genera dist/vigia-server_1.2_amd64.deb y vigia-client_1.2_all.deb
+bash build_debs.sh                             # Genera dist/vigia-server_1.2.2_amd64.deb y vigia-client_1.2.2_all.deb
 ```
 
 ## Architecture
@@ -89,6 +89,14 @@ server.py ───────────────────────�
   student_groups {groups, current}. El grupo actual se guarda: al abrir VIGIA
   se carga el ÚLTIMO usado. El orden de las tarjetas es común a todos los
   grupos (va por equipo, que no se mueve).
+  CHAT profesor ↔ alumno: _chats {clave: [msg]} en memoria (por CLAVE: sobrevive
+  a reconexiones; máx. 200 mensajes, los datos de adjuntos solo de los 15 más
+  recientes con adjuntos). msg = {id, from 'prof'|'alumno', html, files
+  [{name,type,size,data}], ts}. Solo los paneles registrados (_teacher_sids)
+  pueden chat_open/chat_send/chat_end/chat_clear. El HTML del alumno lo genera
+  el SERVIDOR con su texto escapado (_chat_html_alumno; code=True → <pre>): un
+  alumno no puede inyectar HTML en el panel. _chat_abiertos: al reconectarse el
+  alumno se le reabre la ventana con el historial (sin datos de adjuntos).
   teacher_on_top=False por defecto: la ventana del profesor en el alumno NO va
   siempre encima (el alumno puede trabajar en sus ventanas).
   Señalización WebRTC: relaya webrtc_offer/answer/ice entre dashboard
@@ -174,6 +182,15 @@ pipewire_capture.py ────────────────────
   Deps (apt): python3-gi, python3-dbus, python3-gst-1.0, gstreamer1.0-pipewire,
   gstreamer1.0-plugins-base, gir1.2-gstreamer-1.0, xdg-desktop-portal-kde.
   Ejecutable en solitario para probar: `python3 pipewire_capture.py`.
+
+vigia_overlay.py ────────────────────────────────────────────────────
+  Pizarra del alumno en Linux (GTK+Cairo, XWayland, click-through con XFixes).
+  Comandos JSON por stdin; item_de_comando() los convierte en elementos
+  (probable sin pantalla). Coordenadas normalizadas × tamaño REAL de la
+  ventana en cada repintado; el láser se desvanece (LASER_VIDA) con un
+  temporizador de 25 ms solo mientras hay rastro. La ventana se recorta al
+  monitor GDK donde cae (llegaba en píxeles físicos con HiDPI). En Windows,
+  _VentanaPizarra.comando() (Tk; el rotulador se simula con stipple).
 
 vigia_input.py ──────────────────────────────────────────────────────
   Inyección de input ABSOLUTO + bloqueo en Wayland (demonio root + cliente).
@@ -304,6 +321,34 @@ templates/dashboard.html ──────────────────�
   icono, .settings-hint 0.74rem, .settings-row 0.82rem, .settings-btn); nada de
   estilos sueltos o la sección nueva desentona (pasó con «Orden de los alumnos»).
   lucide ignora size=: el tamaño de los iconos se fija por CSS (svg {width}).
+  CHAT (#chat-panel): ventana flotante NO modal (z 900, por encima de la vista
+  en directo: se puede chatear mientras se controla). Se abre con «Más → Abrir
+  chat» o el globo de no leídos de la tarjeta (.chat-badge). Editor
+  contenteditable: negrita/cursiva/listas/enlace, código en línea y bloque
+  «Consola» (<pre><code>; dentro, Enter = salto y Ctrl+Enter envía; al enviar
+  _limpiarHtmlChat pasa cada <pre> a texto puro con innerText: Chrome mete <br>
+  y tabs envueltos). Adjuntos (botón, arrastrar o pegar) hasta 10 MB. Las teclas
+  del panel de chat hacen stopPropagation (no son atajos ni van al alumno).
+  PIZARRA: dock flotante #pz-dock (herramientas _PZ_TOOLS con atajo de una
+  letra: M ratón, P pincel, H rotulador, L línea, A flecha, R rect, E elipse,
+  T texto, X láser; colores, 3 grosores, deshacer Ctrl+Z, Supr borra). Modelo
+  _pzItems en coordenadas NORMALIZADAS (0..1): el lienzo local se redibuja al
+  redimensionar y el alumno escala a su ventana. Eventos: overlay_draw {id, n:
+  [x0,y0,x1,y1], alpha, x0..y1 px para clientes antiguos}, overlay_shape {id,
+  shape, n}, overlay_text {id, n:[x,y], text}, overlay_laser {n}, overlay_undo
+  {id}, overlay_clear. Dibujando, el teclado es de la pizarra; con el campo de
+  texto abierto, las teclas van a él (foco SÍNCRONO: con setTimeout las
+  primeras letras se tomaban como atajos).
+  CONTROL REMOTO: cada evento lleva q (secuencia); el cliente descarta los
+  mousemove con q menor que el último evento ejecutado (el canal del ratón no
+  tiene orden: un movimiento atrasado movía el cursor con el botón pulsado).
+  Con un botón pulsado los movimientos van por el canal fiable; el mouseup se
+  escucha en window (soltar fuera de la imagen) y _soltarBotones() al cerrar o
+  perder el foco. Rueda acumulada (_ruedaAcum: los touchpads daban 0 pasos).
+  En modo control Esc va al alumno; dos Esc (< 0,6 s) cierran la vista.
+  Coordenadas: _traducirCoords devuelve x,y (px del alumno) y nx,ny (0..1,
+  calculadas con la relación de aspecto INTRÍNSECA del vídeo/imagen visible en
+  _areaContenido, no con screen_info). El cliente usa nx/ny si vienen.
   Adjuntos en mensajes: _composeFiles [], _addFiles(), _renderFileList().
   IMPORTANTE: declarar `let _composeFiles` antes de cualquier código
   que pueda lanzar excepciones (riesgo de TDZ en JS).
@@ -314,6 +359,18 @@ client.py ───────────────────────�
   frames JPEG HD solo cuando _en_observacion y NOT _webrtc_activo.
   Control remoto: en Wayland ydotool (_YDO_CMD, mapa _YDO_KEY_MAP con
   códigos del kernel); en X11 xdotool (preferido) → pynput (fallback).
+  Ratón absoluto en Wayland (_procesar_pointer_vigia): KWin reparte el eje
+  0..32767 de uinput por TODO el escritorio, pero PipeWire captura UN monitor:
+  _mapa_abs = (zona del monitor capturado, caja del escritorio) sitúa la
+  fracción dentro de la caja. La zona sale del portal (position/size del
+  stream → PipeWireBackend.zona_logica()) o, si no la da, del monitor con la
+  misma relación de aspecto; se recalcula en viewer_start (máx. cada 10 s).
+  Con un solo monitor no hay mapa (directo).
+  _VentanaChat: chat con el profesor (Tk). Enter envía, Mayús+Enter salto; con
+  «Código (consola)» Enter es salto y Ctrl+Enter envía. Adjuntos del profesor
+  a ~/Descargas (_guardar_adjunto). _render_html_mensaje(txt, html, prefijo):
+  el prefijo separa los tags de cada mensaje en el mismo Text; <pre> sale con
+  estilo consola (tag vigia_consola).
   Auto-instala sus dependencias pip al arrancar si faltan.
   _VentanaMensaje: muestra texto enriquecido + archivos adjuntos recibidos.
     Los adjuntos (base64) se guardan en ~/Descargas y se abren con xdg-open.
@@ -406,6 +463,11 @@ test_kwin_info.py ────────────────────�
   servidor se prueban en test_streaming.py; kscreen-doctor/recorte en
   test_desktop_session.py.
 
+test_chat.py / test_chat_browser.py / test_pizarra_browser.py ──────────
+  Chat en el servidor (test client de Flask-SocketIO) y en Chrome (playwright:
+  editor, consola, adjuntos, escapado, avisos), y pizarra + control remoto del
+  panel en Chrome con un alumno sintético.
+
 test_remote_control.py ─────────────────────────────────────────────
   Suite de tests (unittest) para el control remoto. 85 tests. Ejecutar:
     python3 test_remote_control.py
@@ -418,12 +480,12 @@ test_remote_control.py ───────────────────
 
 build_debs.sh ──────────────────────────────────────────────────────
   Script principal de empaquetado. Genera dos .deb en dist/:
-  - vigia-server_1.2_amd64.deb  → instala en /opt/vigia-server/
+  - vigia-server_1.2.2_amd64.deb  → instala en /opt/vigia-server/
       postinst: recrea el venv (--system-site-packages), instala solo lo
       que falte (wheels puros → red → aviso, nunca aborta), crea desktop
       en /usr/share/applications/ y retira el antiguo servicio systemd
       (el servidor ya NO arranca solo: se abre desde el menú).
-  - vigia-client_1.2_all.deb   → instala en /opt/vigia-client/
+  - vigia-client_1.2.2_all.deb   → instala en /opt/vigia-client/
       usa debconf para preguntar la IP del servidor durante la instalación.
       postinst: idem venv + deps, habilita ydotoold (Wayland), crea
       desktop + XDG autostart GLOBAL (/etc/xdg/autostart: se abre solo al
@@ -476,6 +538,13 @@ build_debs.sh ──────────────────────
 | `rename_student_group` | dashboard → servidor | Renombrar un grupo `{old, name}` |
 | `delete_student_group` | dashboard → servidor | Borrar un grupo y sus nombres `{name}` |
 | `student_groups` | servidor → dashboards | Grupos guardados y el actual `{groups, current}` |
+| `chat_open` | dashboard → servidor → cliente | Abrir la conversación `{sid}` → `chat_history` al panel y `chat_open {messages}` al alumno |
+| `chat_send` | dashboard → servidor | Mensaje del profesor `{sid, html, files}` |
+| `chat_reply` | cliente → servidor | Mensaje del alumno `{text, code, files}` (el servidor lo escapa) |
+| `chat_message` | servidor → dashboards/cliente | Mensaje nuevo `{sid, key, msg}` (al alumno, `{msg}`) |
+| `chat_history` | servidor → dashboard | Historial de una conversación `{sid, key, messages}` |
+| `chat_end` / `chat_close` | dashboard → servidor → cliente | Terminar: cierra la ventana del alumno |
+| `chat_clear` | dashboard → servidor | Borrar el historial `{key}` |
 | `teacher_stream_stop` | dashboard → servidor → clientes | Fin del vídeo del profesor |
 | `webrtc_offer` | dashboard → servidor → cliente | SDP offer para WebRTC |
 | `webrtc_answer` | cliente → servidor → dashboard | SDP answer para WebRTC |
@@ -554,11 +623,11 @@ para paquetes Python puros (sus wheels `py3-none-any` valen en cualquier Python)
 ## Packaging
 
 ```bash
-bash build_debs.sh   # genera dist/vigia-server_1.2_amd64.deb y vigia-client_1.2_all.deb
+bash build_debs.sh   # genera dist/vigia-server_1.2.2_amd64.deb y vigia-client_1.2.2_all.deb
 
 # Instalar
-sudo apt install ./dist/vigia-server_1.2_amd64.deb
-sudo apt install ./dist/vigia-client_1.2_all.deb
+sudo apt install ./dist/vigia-server_1.2.2_amd64.deb
+sudo apt install ./dist/vigia-client_1.2.2_all.deb
 
 # Desinstalar
 sudo dpkg -r vigia-server
@@ -579,14 +648,14 @@ El servidor se instala en `/opt/vigia-server/`. El cliente en `/opt/vigia-client
 bash build_debs.sh
 ```
 
-Esto garantiza que `dist/vigia-server_1.2_amd64.deb` y `dist/vigia-client_1.2_all.deb` estén siempre sincronizados con el código fuente.
+Esto garantiza que `dist/vigia-server_1.2.2_amd64.deb` y `dist/vigia-client_1.2.2_all.deb` estén siempre sincronizados con el código fuente.
 
 ### Qué cambios afectan a qué paquete
 
 | Archivo/componente modificado | Paquete a regenerar |
 |---|---|
-| `server.py`, `vigia-launcher.py`, `templates/`, `instalar_servidor.sh`, `img/` | `vigia-server_1.2_amd64.deb` |
-| `client.py`, `vigia_overlay.py`, `vigia_input.py`, `instalar_cliente.sh` | `vigia-client_1.2_all.deb` |
+| `server.py`, `vigia-launcher.py`, `templates/`, `instalar_servidor.sh`, `img/` | `vigia-server_1.2.2_amd64.deb` |
+| `client.py`, `vigia_overlay.py`, `vigia_input.py`, `instalar_cliente.sh` | `vigia-client_1.2.2_all.deb` |
 | `platform_utils.py`, `screen_capture.py`, `kwin_info.py`, `pipewire_capture.py` o cualquier cambio global | **Ambos** paquetes |
 
 > Nunca entregar ni documentar un cambio sin haber ejecutado `bash build_debs.sh` y verificado que los `.deb` de `dist/` se han actualizado correctamente.

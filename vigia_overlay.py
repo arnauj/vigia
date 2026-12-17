@@ -8,6 +8,8 @@ Uso: python3 vigia_overlay.py <left> <top> <width> <height>
 import sys
 import os
 import json
+import math
+import time
 import threading
 import ctypes
 import ctypes.util
@@ -26,9 +28,17 @@ except Exception as e:
     sys.exit(1)
 
 
+LASER_VIDA = 0.8   # segundos que tarda en desvanecerse el rastro del láser
+
+
 def _hex_rgb(color):
-    c = color.lstrip('#')
-    return int(c[0:2], 16) / 255.0, int(c[2:4], 16) / 255.0, int(c[4:6], 16) / 255.0
+    c = str(color).lstrip('#')
+    if len(c) == 3:
+        c = ''.join(ch * 2 for ch in c)
+    try:
+        return int(c[0:2], 16) / 255.0, int(c[2:4], 16) / 255.0, int(c[4:6], 16) / 255.0
+    except ValueError:
+        return 1.0, 0.23, 0.19
 
 
 def _set_clickthrough(xid):
@@ -92,32 +102,94 @@ class PizarraOverlay:
         self.win.resize(w, h)
 
         self._items = []
+        self._laser = []        # [(nx, ny, t)] puntero láser
+        self._laser_timer = None
+        self._W, self._H = w, h
         print(f"[vigia_overlay] Overlay creado en ({l},{t}) {w}×{h}.", file=sys.stderr)
 
-    def _on_draw(self, _widget, ctx):
+    # ── Dibujo ───────────────────────────────────────────────────────────────
+    # Cada elemento guarda coordenadas NORMALIZADAS (0..1) si el panel las manda
+    # («n»): se convierten al tamaño REAL de la ventana en cada repintado, así
+    # cuadran aunque la resolución del vídeo o la escala HiDPI no coincidan con
+    # el tamaño de la ventana. Sin «n» (panel antiguo) se usan los píxeles.
+    def _xy(self, item, nx, ny, px, py):
+        if item.get('n') is not None:
+            return nx * self._W, ny * self._H
+        return float(px), float(py)
+
+    def _on_draw(self, widget, ctx):
+        self._W = max(1, widget.get_allocated_width())
+        self._H = max(1, widget.get_allocated_height())
         ctx.set_operator(cairo.OPERATOR_CLEAR)
         ctx.paint()
         ctx.set_operator(cairo.OPERATOR_OVER)
+        ctx.set_line_cap(cairo.LINE_CAP_ROUND)
+        ctx.set_line_join(cairo.LINE_JOIN_ROUND)
         for item in self._items:
-            if item[0] == 'line':
-                _, x0, y0, x1, y1, color, size = item
-                r, g, b = _hex_rgb(color)
-                ctx.set_source_rgba(r, g, b, 1.0)
-                ctx.set_line_width(max(1, float(size)))
-                ctx.set_line_cap(cairo.LINE_CAP_ROUND)
-                ctx.set_line_join(cairo.LINE_JOIN_ROUND)
-                ctx.move_to(float(x0), float(y0))
-                ctx.line_to(float(x1), float(y1))
-                ctx.stroke()
-            elif item[0] == 'text':
-                _, x, y, text, color, size = item
-                r, g, b = _hex_rgb(color)
-                ctx.set_source_rgba(r, g, b, 1.0)
-                ctx.select_font_face('Sans', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
-                ctx.set_font_size(max(14, float(size) * 3))
-                ctx.move_to(float(x), float(y))
-                ctx.show_text(str(text))
+            try:
+                self._pintar(ctx, item)
+            except Exception as e:
+                print(f"[vigia_overlay] elemento no válido: {e}", file=sys.stderr)
+        self._pintar_laser(ctx)
         return False
+
+    def _pintar(self, ctx, it):
+        r, g, b = _hex_rgb(it.get('color', '#ff3b30'))
+        ctx.set_source_rgba(r, g, b, float(it.get('alpha', 1.0) or 1.0))
+        ctx.set_line_width(max(1.0, float(it.get('size', 6))))
+        kind = it['kind']
+        n = it.get('n') or [0, 0, 0, 0]
+        if kind == 'line':
+            x0, y0 = self._xy(it, n[0], n[1], it.get('x0', 0), it.get('y0', 0))
+            x1, y1 = self._xy(it, n[2], n[3], it.get('x1', 0), it.get('y1', 0))
+            ctx.move_to(x0, y0)
+            ctx.line_to(x1 + (0.01 if (x0, y0) == (x1, y1) else 0), y1)
+            ctx.stroke()
+        elif kind == 'text':
+            x, y = self._xy(it, n[0], n[1], it.get('x', 0), it.get('y', 0))
+            fs = max(14.0, float(it.get('size', 6)) * 3)
+            ctx.select_font_face('Sans', cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+            ctx.set_font_size(fs)
+            # El panel coloca el texto con su esquina superior izquierda.
+            ctx.move_to(x, y + (fs * 0.85 if it.get('n') is not None else 0))
+            ctx.show_text(str(it.get('text', '')))
+        elif kind in ('rect', 'ellipse', 'arrow', 'linea'):
+            x0, y0 = n[0] * self._W, n[1] * self._H
+            x1, y1 = n[2] * self._W, n[3] * self._H
+            if kind == 'rect':
+                ctx.rectangle(min(x0, x1), min(y0, y1), abs(x1 - x0), abs(y1 - y0))
+            elif kind == 'ellipse':
+                rx, ry = max(abs(x1 - x0) / 2, 0.5), max(abs(y1 - y0) / 2, 0.5)
+                ctx.save()
+                ctx.translate((x0 + x1) / 2, (y0 + y1) / 2)
+                ctx.scale(rx, ry)
+                ctx.arc(0, 0, 1, 0, 2 * math.pi)
+                ctx.restore()
+            else:
+                ctx.move_to(x0, y0)
+                ctx.line_to(x1, y1)
+                if kind == 'arrow':
+                    ang = math.atan2(y1 - y0, x1 - x0)
+                    largo = max(14.0, ctx.get_line_width() * 4)
+                    for d in (-0.45, 0.45):
+                        ctx.move_to(x1, y1)
+                        ctx.line_to(x1 - largo * math.cos(ang + d), y1 - largo * math.sin(ang + d))
+            ctx.stroke()
+
+    def _pintar_laser(self, ctx):
+        ahora = time.monotonic()
+        self._laser = [p for p in self._laser if ahora - p[2] < LASER_VIDA]
+        total = len(self._laser)
+        for i, (nx, ny, t) in enumerate(self._laser):
+            vida = 1 - (ahora - t) / LASER_VIDA
+            x, y = nx * self._W, ny * self._H
+            radio = (9 if i == total - 1 else 5) * vida + 1.5
+            ctx.set_source_rgba(1, 0.18, 0.33, 0.25 * vida)
+            ctx.arc(x, y, radio * 2.2, 0, 2 * math.pi)
+            ctx.fill()
+            ctx.set_source_rgba(1, 0.18, 0.33, vida)
+            ctx.arc(x, y, radio, 0, 2 * math.pi)
+            ctx.fill()
 
     def show(self):
         self.win.show_all()
@@ -139,40 +211,101 @@ class PizarraOverlay:
     def hide(self):
         self.win.hide()
 
-    def draw(self, x0, y0, x1, y1, color, size):
-        self._items.append(('line', x0, y0, x1, y1, color, size))
+    def add(self, item):
+        self._items.append(item)
         self.win.queue_draw()
 
-    def text(self, x, y, t, color, size):
-        self._items.append(('text', x, y, t, color, size))
+    def undo(self, item_id):
+        if item_id is None:
+            return
+        self._items = [it for it in self._items if it.get('id') != item_id]
         self.win.queue_draw()
+
+    def laser(self, nx, ny):
+        self._laser.append((float(nx), float(ny), time.monotonic()))
+        if not self._laser_timer:
+            # Repintar a ~40 fps mientras quede rastro: se desvanece solo.
+            self._laser_timer = GLib.timeout_add(25, self._tick_laser)
+
+    def _tick_laser(self):
+        self.win.queue_draw()
+        if self._laser:
+            return True
+        self._laser_timer = None
+        return False
 
     def clear(self):
         self._items = []
+        self._laser = []
         self.win.queue_draw()
 
 
 _ov = None
 
 
+def _num(v, defecto=0.0):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return defecto
+
+
+def _n(cmd, cuantos):
+    """Coordenadas normalizadas del comando (lista de `cuantos` números en
+    0..1) o None si no vienen (panel antiguo)."""
+    n = cmd.get('n')
+    if not isinstance(n, (list, tuple)) or len(n) < cuantos:
+        return None
+    return [min(1.0, max(0.0, _num(v))) for v in n[:cuantos]]
+
+
+def item_de_comando(cmd):
+    """Convierte un comando del panel en un elemento dibujable (o None).
+    Separado de GTK para poder probarlo sin pantalla."""
+    t = cmd.get('type', '')
+    comun = {'id': cmd.get('id'), 'color': str(cmd.get('color') or '#ff3b30'),
+             'size': max(1.0, min(200.0, _num(cmd.get('size'), 6)))}
+    if t == 'overlay_draw':
+        return {**comun, 'kind': 'line', 'n': _n(cmd, 4),
+                'alpha': max(0.05, min(1.0, _num(cmd.get('alpha'), 1.0))),
+                'x0': _num(cmd.get('x0')), 'y0': _num(cmd.get('y0')),
+                'x1': _num(cmd.get('x1')), 'y1': _num(cmd.get('y1'))}
+    if t == 'overlay_text':
+        return {**comun, 'kind': 'text', 'n': _n(cmd, 2),
+                'text': str(cmd.get('text', ''))[:200],
+                'x': _num(cmd.get('x')), 'y': _num(cmd.get('y'))}
+    if t == 'overlay_shape':
+        forma = cmd.get('shape')
+        n = _n(cmd, 4)
+        if n is None or forma not in ('line', 'arrow', 'rect', 'ellipse'):
+            return None
+        return {**comun, 'kind': 'linea' if forma == 'line' else forma, 'n': n}
+    return None
+
+
 def _handle(cmd):
     global _ov
     t = cmd.get('type', '')
+    if _ov is None:
+        return False
     if t == 'overlay_toggle':
-        if cmd.get('enabled') and _ov:
+        if cmd.get('enabled'):
             _ov.show()
-        elif _ov:
+        else:
             _ov.hide()
-    elif t == 'overlay_draw' and _ov:
-        _ov.draw(cmd.get('x0', 0), cmd.get('y0', 0),
-                 cmd.get('x1', 0), cmd.get('y1', 0),
-                 cmd.get('color', '#ff3b30'), cmd.get('size', 6))
-    elif t == 'overlay_text' and _ov:
-        _ov.text(cmd.get('x', 0), cmd.get('y', 0),
-                 cmd.get('text', ''),
-                 cmd.get('color', '#ff3b30'), cmd.get('size', 6))
-    elif t == 'overlay_clear' and _ov:
+            _ov.clear()
+    elif t == 'overlay_clear':
         _ov.clear()
+    elif t == 'overlay_undo':
+        _ov.undo(cmd.get('id'))
+    elif t == 'overlay_laser':
+        n = _n(cmd, 2)
+        if n:
+            _ov.laser(*n)
+    else:
+        item = item_de_comando(cmd)
+        if item:
+            _ov.add(item)
     return False
 
 
@@ -197,6 +330,18 @@ if __name__ == '__main__':
         h = int(sys.argv[4]) if len(sys.argv) > 4 else 1080
     except Exception:
         l, t, w, h = 0, 0, 1920, 1080
+
+    # La ventana nunca mayor que el monitor donde cae: si el tamaño llegó en
+    # píxeles físicos (HiDPI) se ajusta al monitor (coordenadas de GDK).
+    try:
+        display = Gdk.Display.get_default()
+        mon = display.get_monitor_at_point(l + 1, t + 1) if display else None
+        if mon is not None:
+            g = mon.get_geometry()
+            if w > g.width or h > g.height:
+                l, t, w, h = g.x, g.y, g.width, g.height
+    except Exception as e:
+        print(f"[vigia_overlay] geometría del monitor: {e}", file=sys.stderr)
 
     _ov = PizarraOverlay(l, t, w, h)
     threading.Thread(target=_read_stdin, daemon=True).start()
