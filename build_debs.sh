@@ -252,6 +252,7 @@ CLIENT_BUILD_DIR="$DIST_DIR/build/${CLIENT_PKG_NAME}_${VERSION}_all"
 rm -rf "$CLIENT_BUILD_DIR"
 mkdir -p "$CLIENT_BUILD_DIR/DEBIAN"
 mkdir -p "$CLIENT_BUILD_DIR/opt/vigia-client/img"
+mkdir -p "$CLIENT_BUILD_DIR/opt/vigia-client/ui"
 mkdir -p "$CLIENT_BUILD_DIR/usr/share/pixmaps"
 
 cp "$SCRIPT_DIR/client.py"          "$CLIENT_BUILD_DIR/opt/vigia-client/"
@@ -263,6 +264,8 @@ cp "$SCRIPT_DIR/desktop_session.py" "$CLIENT_BUILD_DIR/opt/vigia-client/"
 cp "$SCRIPT_DIR/streaming.py"       "$CLIENT_BUILD_DIR/opt/vigia-client/"
 cp "$SCRIPT_DIR/pipewire_capture.py" "$CLIENT_BUILD_DIR/opt/vigia-client/"
 cp "$SCRIPT_DIR/vigia_input.py"     "$CLIENT_BUILD_DIR/opt/vigia-client/"
+cp "$SCRIPT_DIR/vigia_ui.py"        "$CLIENT_BUILD_DIR/opt/vigia-client/"
+cp "$SCRIPT_DIR"/ui/*.html "$SCRIPT_DIR"/ui/*.css "$SCRIPT_DIR"/ui/*.js "$CLIENT_BUILD_DIR/opt/vigia-client/ui/"
 cp "$SCRIPT_DIR/img/logo2_mini.png" "$CLIENT_BUILD_DIR/opt/vigia-client/img/"
 cp "$SCRIPT_DIR/img/logo2_mini.png" "$CLIENT_BUILD_DIR/usr/share/pixmaps/vigia-client.png"
 
@@ -284,7 +287,7 @@ Maintainer: VIGIA
 Section: education
 Priority: optional
 Depends: python3, python3-venv, python3-tk, python3-pil, python3-pil.imagetk, python3-socketio, python3-engineio, python3-websocket, python3-requests, python3-pynput, python3-numpy, xdotool, ydotool, kde-spectacle | grim | gnome-screenshot, python3-gi, python3-dbus, python3-gst-1.0, gstreamer1.0-pipewire, gstreamer1.0-plugins-base, gir1.2-gstreamer-1.0, python3-evdev, python3-aiortc, python3-av, debconf
-Recommends: xdg-desktop-portal, xdg-desktop-portal-kde, xclip, python3-gi-cairo, gir1.2-gtk-3.0
+Recommends: xdg-desktop-portal, xdg-desktop-portal-kde, xclip, python3-gi-cairo, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, libwebkit2gtk-4.1-0
 Description: VIGIA Client - Classroom Monitoring System (Student)
  VIGIA allows teachers to monitor student screens in real-time.
  This package installs the student client.

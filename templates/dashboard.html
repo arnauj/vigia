@@ -4524,33 +4524,6 @@ function _dentroDe(tag) {
   return hit && input.contains(hit) ? hit : null;
 }
 
-function chatCodigoLinea() {
-  const input = document.getElementById('chat-input');
-  input.focus();
-  const texto = window.getSelection()?.toString() || 'código';
-  document.execCommand('insertHTML', false, `<code>${escHtml(texto)}</code>&#8203;`);
-}
-
-function chatBloqueCodigo() {
-  const input = document.getElementById('chat-input');
-  input.focus();
-  if (_dentroDe('pre')) return;
-  const texto = window.getSelection()?.toString() || '';
-  const id = 'pre-' + Date.now();
-  document.execCommand('insertHTML', false,
-    `<pre id="${id}"><code>${escHtml(texto) || '<br>'}</code></pre><p><br></p>`);
-  // Cursor dentro del bloque recién creado.
-  const pre = document.getElementById(id);
-  if (pre) {
-    pre.removeAttribute('id');
-    const r = document.createRange();
-    r.selectNodeContents(pre.querySelector('code') || pre);
-    r.collapse(false);
-    const sel = window.getSelection();
-    sel.removeAllRanges(); sel.addRange(r);
-  }
-}
-
 function _limpiarHtmlChat(input) {
   // Bloques de consola como texto puro: Chrome mete <br> y tabulaciones
   // envueltas al editar dentro de un <pre>. innerText (elemento en el DOM)
@@ -4648,7 +4621,6 @@ document.addEventListener('DOMContentLoaded', () => {
       else if (!e.shiftKey) document.execCommand('insertHTML', false, _TAB_SPAN);
       return;
     }
-    if (e.key.toLowerCase() === 'c' && e.ctrlKey && e.shiftKey) { e.preventDefault(); chatBloqueCodigo(); }
   });
   input.addEventListener('paste', (e) => {
     const cd = e.clipboardData;
@@ -4859,9 +4831,6 @@ function _actualizarPrompt(cwd) {
     <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatFmt('insertOrderedList')" title="Lista numerada"><i data-lucide="list-ordered"></i></button>
     <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatEnlace()" title="Insertar enlace"><i data-lucide="link"></i></button>
     <span class="tb-sep"></span>
-    <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatCodigoLinea()" title="Código en línea"><i data-lucide="code"></i></button>
-    <button class="tb-btn d-inline-flex align-items-center gap-1" onmousedown="event.preventDefault()" onclick="chatBloqueCodigo()" title="Bloque de código / consola (Ctrl+Mayús+C)"><i data-lucide="square-terminal"></i> Consola</button>
-    <span class="tb-sep"></span>
     <button class="tb-btn" onclick="document.getElementById('chat-file-input').click()" title="Adjuntar archivos (o arrástralos aquí)"><i data-lucide="paperclip"></i></button>
     <input type="file" id="chat-file-input" multiple style="display:none">
   </div>
@@ -4869,7 +4838,7 @@ function _actualizarPrompt(cwd) {
   <div id="chat-input" contenteditable="true" spellcheck="true"
        data-placeholder="Escribe un mensaje…"></div>
   <div id="chat-footer">
-    <span class="chat-hint">Enter envía · Mayús+Enter salto de línea · en consola, Ctrl+Enter</span>
+    <span class="chat-hint">Enter envía · Mayús+Enter salto de línea</span>
     <button id="chat-send" onclick="enviarChat()"><i data-lucide="send"></i> Enviar</button>
   </div>
 </div>

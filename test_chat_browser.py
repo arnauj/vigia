@@ -91,18 +91,17 @@ def main():
                 page.wait_for_function('document.querySelectorAll("#chat-msgs .chat-msg").length === 1')
                 assert page.evaluate('document.getElementById("chat-input").innerHTML') == ''
 
-                # Bloque de consola: Enter es salto de línea dentro, Ctrl+Enter envía.
-                page.keyboard.type('Ejecuta:')
-                page.click('#chat-toolbar button:has-text("Consola")')
-                page.keyboard.type('ls -la')
+                # Sin botones de código ni de consola en la barra del chat.
+                assert page.locator('#chat-toolbar button:has-text("Consola")').count() == 0
+                assert page.locator('#chat-toolbar [onclick*="Codigo"]').count() == 0
+                # Mayús+Enter es salto de línea (no envía).
+                page.keyboard.type('línea 1')
+                page.keyboard.press('Shift+Enter')
+                page.keyboard.type('línea 2')
                 page.keyboard.press('Enter')
-                page.keyboard.press('Tab')
-                page.keyboard.type('cd /tmp')
-                page.keyboard.press('Control+Enter')
                 msg = siguiente('msg')['msg']
-                assert '<pre><code>ls -la\n\tcd /tmp' in msg['html'], msg['html']
-                page.wait_for_function('document.querySelectorAll("#chat-msgs pre").length === 1')
-                assert page.locator('#chat-msgs pre .chat-copy').count() == 1
+                assert 'línea 1' in msg['html'] and 'línea 2' in msg['html'], msg['html']
+                page.wait_for_function('document.querySelectorAll("#chat-msgs .chat-msg").length === 2')
 
                 # Adjunto con el selector de archivos.
                 ruta = os.path.join(tmp, 'apuntes.txt')
@@ -144,7 +143,7 @@ def main():
         finally:
             if alumno.connected:
                 alumno.disconnect()
-    print('PASS: chat con texto enriquecido, consola, adjuntos, respuesta escapada, avisos y cierre; sin errores JavaScript.')
+    print('PASS: chat con texto enriquecido, adjuntos, respuesta escapada, avisos y cierre; sin errores JavaScript.')
 
 
 if __name__ == '__main__':

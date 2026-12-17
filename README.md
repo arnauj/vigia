@@ -21,9 +21,9 @@
 
 ### Linux (Debian / Ubuntu / Kubuntu)
 
-[![Descargar Servidor Linux](https://img.shields.io/badge/⬇%20Servidor%20Linux-vigia--server__1.2.2__amd64.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.2_amd64.deb)
+[![Descargar Servidor Linux](https://img.shields.io/badge/⬇%20Servidor%20Linux-vigia--server__1.2.3__amd64.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.3_amd64.deb)
 &nbsp;&nbsp;
-[![Descargar Cliente Linux](https://img.shields.io/badge/⬇%20Cliente%20Linux-vigia--client__1.2.2__all.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.2_all.deb)
+[![Descargar Cliente Linux](https://img.shields.io/badge/⬇%20Cliente%20Linux-vigia--client__1.2.3__all.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.3_all.deb)
 
 </div>
 
@@ -32,22 +32,27 @@
 | | Servidor (profesor) | Cliente (alumno) |
 |:---:|:---:|:---:|
 | **Windows** | [vigia-server-setup.exe](https://github.com/arnauj/vigia/raw/master/dist/installers/vigia-server-setup.exe) | [vigia-client-setup.exe](https://github.com/arnauj/vigia/raw/master/dist/installers/vigia-client-setup.exe) |
-| **Linux .deb** | [vigia-server_1.2.2_amd64.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.2_amd64.deb) | [vigia-client_1.2.2_all.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.2_all.deb) |
+| **Linux .deb** | [vigia-server_1.2.3_amd64.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.3_amd64.deb) | [vigia-client_1.2.3_all.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.3_all.deb) |
 
 </div>
 
 ---
 
+## Novedades de la versión 1.2.3
+
+- **Ventanas del alumno renovadas** — los mensajes, el chat y la pantalla de bloqueo del alumno se muestran ahora en HTML con el mismo diseño que el panel del profesor (tema oscuro, acento lima, misma tipografía e iconos). Los **mensajes del profesor llegan con su formato completo** (negritas, listas, enlaces, bloques de código) y con los adjuntos como botones que abren el archivo. Si el equipo no tiene WebKit2GTK (o en Windows), se usan ventanas clásicas con el mismo estilo.
+- **Chat más sencillo** — se quitan los botones de código y de consola: el chat queda con texto enriquecido, enlaces y archivos adjuntos.
+
 ## Novedades de la versión 1.2.2
 
-- **Chat con cada alumno** — desde «Más → Abrir chat» en la tarjeta se abre una conversación en una ventana flotante (se puede seguir usando el panel, incluso durante el control remoto). Admite texto enriquecido, **bloques de código con aspecto de consola** (con botón «Copiar») y **archivos adjuntos** (hasta 10 MB, con botón, arrastrando o pegando). El alumno responde desde su propia ventana con texto, código o archivos; si escribe con el chat cerrado, su tarjeta muestra un aviso de mensajes nuevos. El historial se conserva aunque el alumno se reconecte.
+- **Chat con cada alumno** — desde «Más → Abrir chat» en la tarjeta se abre una conversación en una ventana flotante (se puede seguir usando el panel, incluso durante el control remoto). Admite texto enriquecido y **archivos adjuntos** (hasta 10 MB, con botón, arrastrando o pegando). El alumno responde desde su propia ventana con texto o archivos; si escribe con el chat cerrado, su tarjeta muestra un aviso de mensajes nuevos. El historial se conserva aunque el alumno se reconecte.
 - **Pizarra renovada** — barra de herramientas lateral con pincel, rotulador translúcido, línea, flecha, rectángulo, elipse, texto (se escribe donde se hace clic) y **puntero láser** que se desvanece. Colores rápidos, tres grosores, deshacer y borrar todo, con atajos de teclado (M ratón, P, H, L, A, R, E, T, X, Ctrl+Z, Supr). Los dibujos se adaptan al tamaño real de la pantalla del alumno.
 - **Control remoto más preciso** — el cursor del alumno queda exactamente donde apunta el profesor (también en equipos Wayland con varias pantallas o con proyector), sin arrastres involuntarios al hacer clic, sin botones que se quedan pulsados al soltar fuera de la imagen, y con desplazamiento correcto desde el touchpad.
 - **Esc para el alumno** — en control remoto la tecla Esc se envía al equipo del alumno (para cerrar sus diálogos y menús); para salir de la vista se pulsa **Esc dos veces**.
 
-> Para actualizar hay que instalar los **dos** paquetes: el servidor en el equipo del profesor y el cliente en cada alumno (el chat, la pizarra y el ratón preciso necesitan el cliente nuevo).
+> Para actualizar hay que instalar los **dos** paquetes: el servidor en el equipo del profesor y el cliente en cada alumno (el chat, la pizarra, el ratón preciso y las ventanas nuevas necesitan el cliente nuevo).
 >
-> Los instaladores de **Windows** todavía corresponden a la versión 1.2.1 (se generan en Windows); la 1.2.2 está disponible por ahora en los paquetes de Linux.
+> Los instaladores de **Windows** todavía corresponden a la versión 1.2.1 (se generan en Windows); la 1.2.3 está disponible por ahora en los paquetes de Linux.
 
 ## ¿Qué es VIGIA?
 
@@ -83,7 +88,7 @@ VIGIA es una herramienta para profesores que permite **ver y controlar en tiempo
 ### Gestión del aula
 
 - **Bloqueo de pantalla** — bloquea teclado y ratón del alumno con un overlay a pantalla completa. El alumno no puede interactuar con su equipo mientras dura el bloqueo. El desbloqueo lo activa el profesor.
-- **Chat individual** — conversación con un alumno concreto con texto enriquecido, bloques de código y archivos en ambos sentidos.
+- **Chat individual** — conversación con un alumno concreto con texto enriquecido y archivos en ambos sentidos.
 - **Mensajes emergentes** — envía mensajes de texto enriquecido a un alumno concreto o a toda la clase. Los mensajes aparecen en una ventana flotante en el equipo del alumno.
 - **Adjuntos en mensajes** — los mensajes pueden incluir archivos adjuntos (límite 10 MB total). Los adjuntos se guardan automáticamente en `~/Descargas` del alumno y se pueden abrir con un solo clic.
 - **Pantalla del profesor en alumnos** — comparte la pantalla del profesor en todos los equipos del aula simultáneamente, útil para explicaciones o demostraciones. Se envía como vídeo comprimido (H.264/VP8): el panel codifica una sola vez y el servidor reparte los mismos datos, así que la red del aula soporta 30 equipos sin despeinarse. Si el navegador o algún alumno no lo admiten, se usa automáticamente el envío por imágenes JPEG de siempre.
@@ -102,7 +107,7 @@ otro equipo se mantiene la selección del navegador.
 
 Si al actualizar sigue apareciendo el selector bloqueado de Chrome, **solo hace
 falta actualizar el servidor**, no los clientes. Cierra la ventana de VIGIA,
-reinstala el nuevo paquete con `sudo apt install --reinstall ./vigia-server_1.2.2_amd64.deb`
+reinstala el nuevo paquete con `sudo apt install --reinstall ./vigia-server_1.2.3_amd64.deb`
 y vuelve a abrir **VIGIA Servidor**. El instalador detiene el servicio y también
 las instancias de `/opt/vigia-server/server.py` abiertas por un lanzador anterior,
 y comprueba que la versión nueva responde antes de anunciar que está activo. También puedes abrir `http://localhost:5000/?capture=server`
@@ -110,7 +115,7 @@ en el equipo del profesor para elegir explícitamente la captura directa.
 
 El panel muestra la versión en el título y se puede comprobar el proceso activo
 con `curl http://localhost:5000/api/version`. Debe devolver
-`{"app":"vigia-server","version":"1.2.2"}`. El lanzador ya no reutiliza
+`{"app":"vigia-server","version":"1.2.3"}`. El lanzador ya no reutiliza
 un puerto ocupado sin verificar la versión del servidor. Si sigue apareciendo
 el error antiguo con «sesión unknown» y el consejo de instalación duplicado,
 el proceso que responde todavía tiene el código anterior.
@@ -219,7 +224,7 @@ Los paquetes `.deb` están en [`dist/`](dist/). Descárgalos desde los botones d
 **En el equipo del profesor (servidor):**
 
 ```bash
-sudo apt install ./vigia-server_1.2.2_amd64.deb
+sudo apt install ./vigia-server_1.2.3_amd64.deb
 ```
 
 Aparece **VIGIA Servidor** en el menú de inicio. El servidor arranca automáticamente al iniciar sesión.
@@ -227,7 +232,7 @@ Aparece **VIGIA Servidor** en el menú de inicio. El servidor arranca automátic
 **En los equipos de los alumnos (cliente):**
 
 ```bash
-sudo apt install ./vigia-client_1.2.2_all.deb
+sudo apt install ./vigia-client_1.2.3_all.deb
 ```
 
 Durante la instalación se pedirá la IP del servidor (se sugiere automáticamente). El cliente arranca solo al iniciar sesión.
@@ -422,8 +427,8 @@ vigia/
 │   ├── icon-192.png           — Icono PWA/Chrome app
 │   └── icon-512.png
 └── dist/
-    ├── vigia-server_1.2.2_amd64.deb
-    ├── vigia-client_1.2.2_all.deb
+    ├── vigia-server_1.2.3_amd64.deb
+    ├── vigia-client_1.2.3_all.deb
     └── installers/
         ├── vigia-server-setup.exe
         └── vigia-client-setup.exe
