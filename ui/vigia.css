@@ -1,0 +1,178 @@
+/* VIGIA — estilos de las ventanas del alumno (vigia_ui.py, WebKit2GTK).
+   Mismo diseño que el panel del profesor (templates/dashboard.html):
+   los TOKENS de color de abajo se copian de allí y test_ui_html.py comprueba
+   que no se separen. Nada de colores literales en las reglas: siempre var(--…). */
+:root {
+  --font-ui: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "Cascadia Code", "Fira Code", Consolas, monospace;
+  --sidebar-w: 236px;
+}
+:root, :root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0d0e10;            /* fondo de la página */
+  --bg-soft: #141619;       /* barra lateral y barras de herramientas */
+  --well: #141619;          /* zonas hundidas dentro de un modal */
+  --card-bg: #1a1d21;       /* tarjetas y modales */
+  --card-bg-2: #22262b;     /* elevado: hover, activo */
+  --field-bg: #111316;      /* campos de texto */
+  --card-border: #2a2e35;
+  --border-strong: #636a75;
+  --text: #eceef1;
+  --text-2: #c9ced6;
+  --muted: #9ba3ae;
+  --faint: #858d98;
+  --accent: #c3f53c;        /* texto, iconos y bordes de acento */
+  --accent-fill: #c3f53c;   /* botones rellenos */
+  --on-accent: #0d0e10;
+  --accent-soft: rgba(195,245,60,.12);
+  --accent-ring: rgba(195,245,60,.30);
+  --green: #3ecf8e;
+  --green-soft: rgba(62,207,142,.14);
+  --red: #ff6b5b;
+  --red-soft: rgba(255,107,91,.14);
+  --red-border: #6b2a23;
+  --amber: #f5b83d;
+  --amber-soft: rgba(245,184,61,.14);
+  --amber-border: #5c4718;
+  --live-bg: #1f1311;
+  --live-border: #4a201b;
+  --live-text: #ffb4ab;
+  --scrim: rgba(0,0,0,.66);
+  --shadow: 0 16px 40px rgba(0,0,0,.5);
+  --shadow-sm: 0 1px 2px rgba(0,0,0,.35);
+  --shadow-hover: 0 6px 18px rgba(0,0,0,.35);
+  --screen-bg: #0b0c0e;     /* fondo de miniaturas */
+  --code-bg: #0a0b0d;
+  --code-text: #e2e8f0;
+  --code-out: #b5d3a5;
+  --code-err: #ff8a7e;
+  --prompt: #3ecf8e;
+  --knob: #ffffff;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f4f6;
+  --bg-soft: #ffffff;
+  --well: #f6f7f9;
+  --card-bg: #ffffff;
+  --card-bg-2: #eceef2;
+  --field-bg: #ffffff;
+  --card-border: #dde1e6;
+  --border-strong: #8a919b;
+  --text: #15181d;
+  --text-2: #343b45;
+  --muted: #59616d;
+  --faint: #5f6773;
+  --accent: #436f0b;
+  --accent-fill: #c3f53c;
+  --on-accent: #15181d;
+  --accent-soft: rgba(132,204,22,.16);
+  --accent-ring: rgba(77,124,15,.32);
+  --green: #13733a;
+  --green-soft: rgba(21,128,61,.10);
+  --red: #c4320a;
+  --red-soft: rgba(196,50,10,.08);
+  --red-border: #f0b4a4;
+  --amber: #a14b06;
+  --amber-soft: rgba(217,119,6,.12);
+  --amber-border: #f0cf98;
+  --live-bg: #fff1ee;
+  --live-border: #f5c6bb;
+  --live-text: #b42318;
+  --scrim: rgba(15,18,24,.42);
+  --shadow: 0 16px 40px rgba(15,18,24,.14);
+  --shadow-sm: 0 1px 2px rgba(15,18,24,.08);
+  --shadow-hover: 0 6px 18px rgba(15,18,24,.10);
+  --screen-bg: #e4e7ec;
+  --code-bg: #f6f8fa;
+  --code-text: #1f2328;
+  --code-out: #1a5e2a;
+  --code-err: #b42318;
+  --prompt: #1a7f37;
+  --knob: #ffffff;
+}
+
+* { box-sizing: border-box; scrollbar-color: var(--border-strong) transparent; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--card-bg); color: var(--text);
+  font-family: var(--font-ui); font-size: 14px; line-height: 1.5;
+  -webkit-font-smoothing: antialiased; overflow: hidden;
+  display: flex; flex-direction: column;
+}
+button { font-family: inherit; }
+svg.i { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 2;
+        stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+
+/* Cabecera: marca + título, como la barra del panel */
+.cab {
+  display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+  background: var(--bg-soft); border-bottom: 1px solid var(--card-border); flex-shrink: 0;
+}
+.marca { font-family: var(--font-mono); font-size: 11px; font-weight: 600;
+         letter-spacing: .08em; color: var(--accent); }
+.cab .sep { width: 1px; height: 22px; background: var(--card-border); }
+.cab .titulo { font-size: 14px; font-weight: 600; color: var(--text); line-height: 1.25; }
+.cab .sub { font-size: 12px; color: var(--muted); }
+.cab .icono { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center;
+              background: var(--accent-soft); color: var(--accent); }
+.cab .icono svg { width: 17px; height: 17px; }
+
+/* Botones */
+.btn {
+  display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+  border-radius: 8px; padding: 7px 14px; font-size: 13px; font-weight: 500;
+  border: 1px solid var(--card-border); background: var(--card-bg); color: var(--text-2);
+  transition: background .12s, color .12s, border-color .12s, filter .12s;
+}
+.btn:hover { background: var(--card-bg-2); color: var(--text); border-color: var(--border-strong); }
+.btn:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+.btn.primario { background: var(--accent-fill); color: var(--on-accent); border-color: transparent; font-weight: 600; }
+.btn.primario:hover { filter: brightness(1.06); }
+.btn.primario:disabled { opacity: .5; cursor: default; }
+.btn.fantasma { border-color: transparent; background: none; color: var(--muted); }
+.btn.fantasma:hover { background: var(--card-bg-2); color: var(--text); }
+
+/* Pie con acciones */
+.pie {
+  display: flex; align-items: center; gap: 8px; padding: 10px 16px;
+  background: var(--bg-soft); border-top: 1px solid var(--card-border); flex-shrink: 0;
+}
+.pie .hueco { flex: 1; }
+.pista { font-size: 11.5px; color: var(--faint); }
+
+/* Contenido enriquecido (mensajes del profesor) */
+.rico { overflow-wrap: anywhere; }
+.rico p { margin: 0 0 6px; }
+.rico p:last-child { margin-bottom: 0; }
+.rico ul, .rico ol { padding-left: 22px; margin: 4px 0; }
+.rico a { color: var(--accent); }
+.rico h1, .rico h2, .rico h3, .rico h4 { margin: 4px 0 8px; line-height: 1.3; }
+.rico code { font-family: var(--font-mono); font-size: 12.5px; color: var(--accent);
+             background: var(--code-bg); padding: 1px 5px; border-radius: 4px; }
+.rico pre {
+  margin: 8px 0; padding: 10px 12px; border-radius: 8px; white-space: pre-wrap;
+  background: var(--code-bg); color: var(--code-out); border: 1px solid var(--card-border);
+  font-family: var(--font-mono); font-size: 12.5px; line-height: 1.45; tab-size: 4;
+}
+.rico pre code { background: none; padding: 0; color: inherit; }
+.rico img { max-width: 100%; border-radius: 8px; }
+
+/* Adjuntos */
+.adjuntos { display: flex; flex-direction: column; gap: 6px; }
+.etiqueta { font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
+            letter-spacing: .08em; color: var(--faint); text-transform: uppercase; }
+.adjunto {
+  display: inline-flex; align-items: center; gap: 8px; max-width: 100%;
+  padding: 6px 12px; border-radius: 8px; font-size: 12.5px; cursor: pointer;
+  background: var(--card-bg); color: var(--text); border: 1px solid var(--card-border);
+  text-align: left;
+}
+button.adjunto:hover { border-color: var(--accent); color: var(--accent); }
+.adjunto small { color: var(--faint); }
+.adjunto.inerte { cursor: default; color: var(--text-2); }
+.adjunto span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--card-bg-2); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: var(--border-strong); background-clip: padding-box; border: 2px solid transparent; }

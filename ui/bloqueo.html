@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Pantalla bloqueada</title>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="vigia.css">
+<style>
+  /* Velo SIEMPRE oscuro, como el bloqueo del panel (excepción de tema). */
+  body { background: var(--bg); align-items: center; justify-content: center; cursor: default;
+         user-select: none; }
+  .tarjeta {
+    background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 18px;
+    box-shadow: var(--shadow); padding: 44px 64px 40px; text-align: center; max-width: 92vw;
+  }
+  .candado {
+    width: 96px; height: 96px; margin: 0 auto 24px; border-radius: 50%;
+    display: grid; place-items: center; color: var(--red);
+    background: var(--red-soft); border: 1px solid var(--red-border);
+    animation: latido 2.4s ease-in-out infinite;
+  }
+  .candado svg { width: 42px; height: 42px; stroke-width: 1.8; }
+  @keyframes latido { 50% { box-shadow: 0 0 0 12px var(--red-soft); } }
+  h1 { margin: 0 0 8px; font-size: 30px; font-weight: 700; letter-spacing: -.01em; }
+  p { margin: 0; color: var(--muted); font-size: 15px; }
+  .hora { margin-top: 22px; font-family: var(--font-mono); font-size: 13px; color: var(--faint); }
+  .marca { position: fixed; bottom: 28px; left: 0; right: 0; text-align: center; }
+</style>
+</head>
+<body>
+  <div class="tarjeta">
+    <div class="candado" id="ico"></div>
+    <h1>Pantalla bloqueada</h1>
+    <p>El profesor ha bloqueado este equipo.<br>Espera a que lo desbloquee.</p>
+    <div class="hora" id="hora"></div>
+  </div>
+  <div class="marca">VIGIA</div>
+<script src="comun.js"></script>
+<script>
+  document.getElementById('ico').innerHTML = vigia.icono('lock');
+  const reloj = () => document.getElementById('hora').textContent =
+    new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+  reloj(); setInterval(reloj, 10000);
+  // Ninguna tecla hace nada aquí (el bloqueo real lo hace el sistema).
+  ['keydown', 'keyup', 'keypress'].forEach(t =>
+    document.addEventListener(t, e => { e.preventDefault(); e.stopPropagation(); }, true));
+</script>
+</body>
+</html>

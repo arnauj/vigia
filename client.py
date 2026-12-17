@@ -2057,17 +2057,160 @@ if WEBRTC_OK:
 # ── Overlay pizarra (cliente) ───────────────────────────────────────────────
 # Click-through ahora delegado a platform_utils.set_clickthrough()
 
+# ── Tema visual (el mismo del panel del profesor) ──────────────────────────
+# Colores del tema OSCURO del panel (templates/dashboard.html, :root dark) y su
+# acento lima. Tk no tiene transparencias: los «-soft» del panel se calculan
+# mezclando el color con su fondo (_mezcla). Cualquier ventana nueva del
+# alumno debe usar _T y los ayudantes _ui_* para no desentonar.
+def _mezcla(color, alfa, fondo):
+    c = [int(color[i:i + 2], 16) for i in (1, 3, 5)]
+    f = [int(fondo[i:i + 2], 16) for i in (1, 3, 5)]
+    return '#%02x%02x%02x' % tuple(round(alfa * a + (1 - alfa) * b) for a, b in zip(c, f))
+
+
+class _T:
+    BG        = '#0d0e10'   # fondo
+    BG_SOFT   = '#141619'   # barras y zonas hundidas
+    CARD      = '#1a1d21'   # tarjetas y ventanas
+    CARD_2    = '#22262b'   # elevado / hover
+    FIELD     = '#111316'   # campos de texto
+    BORDER    = '#2a2e35'
+    BORDER_STRONG = '#636a75'
+    TEXT      = '#eceef1'
+    TEXT_2    = '#c9ced6'
+    MUTED     = '#9ba3ae'
+    FAINT     = '#858d98'
+    ACCENT    = '#c3f53c'
+    ON_ACCENT = '#0d0e10'
+    ACCENT_HOVER = '#d2f86a'
+    ACCENT_SOFT = _mezcla('#c3f53c', .12, '#1a1d21')
+    GREEN     = '#3ecf8e'
+    RED       = '#ff6b5b'
+    RED_SOFT  = _mezcla('#ff6b5b', .14, '#0d0e10')
+    LIVE_BG, LIVE_BORDER, LIVE_TEXT = '#1f1311', '#4a201b', '#ffb4ab'
+    SCREEN    = '#0b0c0e'
+    CODE_BG   = '#0a0b0d'
+    CODE_OUT  = '#b5d3a5'
+    # Familias: las del panel si están instaladas; si no, la mejor del sistema.
+    UI   = 'Segoe UI'
+    MONO = 'DejaVu Sans Mono'
+
+
+_UI_FAMILIAS = ('Geist', 'Inter', 'Segoe UI Variable Text', 'Segoe UI',
+                'Noto Sans', 'Cantarell', 'Ubuntu', 'DejaVu Sans')
+_MONO_FAMILIAS = ('Geist Mono', 'JetBrains Mono', 'Cascadia Code', 'Fira Code',
+                  'Ubuntu Mono', 'Noto Sans Mono', 'DejaVu Sans Mono', 'Consolas')
+
+
+def _ui_init(root):
+    """Elige las fuentes disponibles (necesita una raíz Tk ya creada)."""
+    try:
+        import tkinter.font as tkfont
+        hay = set(tkfont.families(root))
+        _T.UI = next((f for f in _UI_FAMILIAS if f in hay), _T.UI)
+        _T.MONO = next((f for f in _MONO_FAMILIAS if f in hay), _T.MONO)
+    except Exception:
+        pass
+
+
+def _f(size=10, peso='normal'):
+    return (_T.UI, size, peso)
+
+
+def _fm(size=10, peso='normal'):
+    return (_T.MONO, size, peso)
+
+
+def _ui_boton(padre, texto, comando, tipo='secundario', **kw):
+    """Botón con el aspecto del panel: «primario» (lima), «secundario»
+    (contorno), «fantasma» (sin fondo) o «peligro»."""
+    estilos = {
+        'primario':   (_T.ACCENT, _T.ON_ACCENT, _T.ACCENT_HOVER, _T.ACCENT),
+        'secundario': (_T.CARD, _T.TEXT_2, _T.CARD_2, _T.BORDER),
+        'fantasma':   (_T.CARD, _T.MUTED, _T.CARD_2, _T.CARD),
+        'peligro':    (_T.CARD, _T.RED, _T.RED_SOFT, _T.BORDER),
+    }
+    bg, fg, hover, borde = estilos.get(tipo, estilos['secundario'])
+    bg = kw.pop('bg', bg)
+    b = tk.Button(padre, text=texto, command=comando, bg=bg, fg=fg,
+                  activebackground=hover, activeforeground=fg, relief='flat',
+                  bd=0, highlightthickness=1, highlightbackground=borde,
+                  highlightcolor=borde, cursor='hand2',
+                  font=kw.pop('font', _f(10, 'bold' if tipo == 'primario' else 'normal')),
+                  padx=kw.pop('padx', 14), pady=kw.pop('pady', 6), **kw)
+    b.bind('<Enter>', lambda _e: b.config(bg=hover))
+    b.bind('<Leave>', lambda _e: b.config(bg=bg))
+    return b
+
+
+def _ui_cabecera(padre, titulo, subtitulo='', chip=None, bg=None):
+    """Barra superior como la del panel: marca VIGIA, título, subtítulo en
+    gris y un «chip» opcional (texto, fg, fondo, borde). Devuelve el marco
+    derecho para añadir botones."""
+    bg = bg or _T.BG_SOFT
+    barra = tk.Frame(padre, bg=bg)
+    barra.pack(fill='x', side='top')
+    dentro = tk.Frame(barra, bg=bg, padx=16, pady=11)
+    dentro.pack(fill='x')
+    tk.Label(dentro, text='VIGIA', bg=bg, fg=_T.ACCENT,
+             font=_fm(9, 'bold')).pack(side='left', padx=(0, 12))
+    tk.Frame(dentro, bg=_T.BORDER, width=1, height=18).pack(side='left', padx=(0, 12))
+    textos = tk.Frame(dentro, bg=bg)
+    textos.pack(side='left')
+    tk.Label(textos, text=titulo, bg=bg, fg=_T.TEXT, font=_f(11, 'bold')).pack(anchor='w')
+    if subtitulo:
+        tk.Label(textos, text=subtitulo, bg=bg, fg=_T.MUTED, font=_f(9)).pack(anchor='w')
+    if chip:
+        texto, cfg, cbg, cborde = chip
+        tk.Label(dentro, text=texto, bg=cbg, fg=cfg, font=_fm(8, 'bold'), padx=9, pady=2,
+                 highlightthickness=1, highlightbackground=cborde).pack(side='left', padx=12)
+    derecha = tk.Frame(dentro, bg=bg)
+    derecha.pack(side='right')
+    tk.Frame(barra, bg=_T.BORDER, height=1).pack(fill='x')
+    return derecha
+
+
+def _ui_campo(padre, **kw):
+    """tk.Text con el aspecto de un campo del panel (borde que se ilumina)."""
+    return tk.Text(padre, bg=_T.FIELD, fg=_T.TEXT, insertbackground=_T.TEXT,
+                   selectbackground=_T.ACCENT_SOFT, selectforeground=_T.TEXT,
+                   relief='flat', bd=0, highlightthickness=1,
+                   highlightbackground=_T.BORDER, highlightcolor=_T.ACCENT,
+                   font=kw.pop('font', _f(11)), padx=kw.pop('padx', 10),
+                   pady=kw.pop('pady', 8), **kw)
+
+
+def _ui_scrollbar(padre, **kw):
+    return tk.Scrollbar(padre, bg=_T.CARD_2, troughcolor=_T.BG_SOFT,
+                        activebackground=_T.BORDER_STRONG, relief='flat', bd=0,
+                        highlightthickness=0, elementborderwidth=0, width=10, **kw)
+
+
+def _ui_centrar(top, w, h):
+    try:
+        top.update_idletasks()
+        x = max(0, (top.winfo_screenwidth() - w) // 2)
+        y = max(0, (top.winfo_screenheight() - h) // 3)
+        top.geometry(f'{w}x{h}+{x}+{y}')
+    except tk.TclError:
+        top.geometry(f'{w}x{h}')
+
+
 # ── Interfaz UI ──────────────────────────────────────────────────────────────
 class _VentanaProfesor:
     def __init__(self, root):
-        self.top = tk.Toplevel(root); self.top.title("📺 Pantalla del Profesor"); self.top.configure(bg='#0f1117')
+        self.top = tk.Toplevel(root); self.top.title("VIGIA · Pantalla del profesor"); self.top.configure(bg=_T.SCREEN)
         if platform_utils.IS_WINDOWS:
             self.top.state('zoomed')
         else:
             self.top.attributes('-zoomed', True)
         self.encima = None
         self.fijar_encima(_prof_encima)
-        self._label = tk.Label(self.top, bg='#0f1117', text="⏳ Esperando imagen…", fg='#718096', font=('Segoe UI', 12))
+        _ui_cabecera(self.top, 'Pantalla del profesor',
+                     'El profesor está compartiendo su pantalla',
+                     chip=('●  EN DIRECTO', _T.LIVE_TEXT, _T.LIVE_BG, _T.LIVE_BORDER))
+        self._label = tk.Label(self.top, bg=_T.SCREEN, text="Esperando imagen…",
+                               fg=_T.FAINT, font=_f(11))
         self._label.pack(expand=True, fill='both')
         self._foto = None
         self._img_raw = None   # PIL Image original sin redimensionar
@@ -2082,8 +2225,8 @@ class _VentanaProfesor:
     def _on_resize(self, event):
         # Publicar el tamaño útil para que el descodificador de vídeo escale
         # con swscale (una pasada SIMD) en vez de dejárselo a PIL aquí.
-        _prof_destino[0] = max(self.top.winfo_width(), 1)
-        _prof_destino[1] = max(self.top.winfo_height(), 1)
+        _prof_destino[0] = max(self._label.winfo_width(), 1)
+        _prof_destino[1] = max(self._label.winfo_height(), 1)
         if self._img_raw is None: return
         if self._after_id: self.top.after_cancel(self._after_id)
         self._after_id = self.top.after(120, self._render)
@@ -2092,8 +2235,8 @@ class _VentanaProfesor:
         self._after_id = None
         if self._img_raw is None: return
         try:
-            w = max(self.top.winfo_width(), 1)
-            h = max(self.top.winfo_height(), 1)
+            w = max(self._label.winfo_width(), 1)
+            h = max(self._label.winfo_height(), 1)
             img = self._img_raw
             # Escalar solo si hace falta de verdad. Redimensionar con LANCZOS en
             # CADA frame (10 fps) se comía un núcleo del equipo del alumno y
@@ -2160,13 +2303,13 @@ def _render_html_mensaje(txt, html_src, prefijo=''):
     from html.parser import HTMLParser
 
     class _R(HTMLParser):
-        _H = {'h1': 20, 'h2': 17, 'h3': 15, 'h4': 13}
+        _H = {'h1': 18, 'h2': 15, 'h3': 13, 'h4': 12}
 
         def __init__(self):
             super().__init__(convert_charrefs=True)
             self.bold = 0; self.italic = 0; self.under = 0
             self.strike = 0; self.mono = 0; self.pre = 0; self.bloque = 0
-            self.sizes = [12]; self.colors = ['#e2e8f0']
+            self.sizes = [11]; self.colors = [_T.TEXT]
             self.lists = []          # [tipo, contador] por nivel (ul/ol)
             self.href = None; self._nlink = 0
             self.elems = []          # pila (tag, ops_de_deshacer)
@@ -2187,12 +2330,12 @@ def _render_html_mensaje(txt, html_src, prefijo=''):
             name = self.tags.get(key)
             if name is None:
                 name = f'{prefijo}st{len(self.tags)}'
-                fam = 'DejaVu Sans Mono' if self.mono else 'Segoe UI'
+                fam = _T.MONO if self.mono else _T.UI
                 style = (('bold ' if self.bold else '') +
                          ('italic' if self.italic else '')).strip() or 'normal'
                 color = self.colors[-1]
                 try: txt.winfo_rgb(color)
-                except Exception: color = '#e2e8f0'
+                except Exception: color = _T.TEXT
                 txt.tag_configure(name, font=(fam, self.sizes[-1], style),
                                   foreground=color,
                                   underline=bool(self.under),
@@ -2205,7 +2348,7 @@ def _render_html_mensaje(txt, html_src, prefijo=''):
                 tags += ('vigia_codigo',)
             if self.href:
                 ln = f'{prefijo}lnk{self._nlink}'; self._nlink += 1
-                txt.tag_configure(ln, foreground='#6ea8ff', underline=True)
+                txt.tag_configure(ln, foreground=_T.ACCENT, underline=True)
                 url = self.href
                 txt.tag_bind(ln, '<Button-1>',
                              lambda _e, u=url: __import__('webbrowser').open(u))
@@ -2296,10 +2439,11 @@ def _render_html_mensaje(txt, html_src, prefijo=''):
 
     # Consola (bloques <pre>) y código en línea: fondo propio, por encima del
     # color de cada tramo (tag_raise: gana el tag más alto).
-    txt.tag_configure('vigia_consola', background='#0b0f17', foreground='#7ee787',
-                      font=('DejaVu Sans Mono', 11), lmargin1=12, lmargin2=12,
+    txt.tag_configure('vigia_consola', background=_T.CODE_BG, foreground=_T.CODE_OUT,
+                      font=_fm(10), lmargin1=12, lmargin2=12,
                       rmargin=12, spacing1=1, spacing3=1)
-    txt.tag_configure('vigia_codigo', background='#2a2f45', foreground='#f8c58c')
+    txt.tag_configure('vigia_codigo', background=_T.CODE_BG, foreground=_T.ACCENT,
+                      font=_fm(10))
     _R().feed(html_src)
     txt.tag_raise('vigia_codigo')
     txt.tag_raise('vigia_consola')
@@ -2322,15 +2466,16 @@ def _guardar_adjunto(att, descargas=None):
 
 
 class _VentanaChat:
-    """Conversación con el profesor (chat). La abre el profesor; el alumno
-    responde con texto, bloques de código y archivos.
+    """Conversación con el profesor (chat), con el aspecto del panel: burbujas
+    (las del alumno a la derecha en lima suave, las del profesor a la
+    izquierda), adjuntos y un campo de escritura. RESPALDO de ui/chat.html
+    (vigia_ui.py) para equipos sin WebKit2GTK.
 
-    Enter envía (Mayús+Enter: salto de línea). En modo «Código» Enter hace
-    salto de línea (se escribe código) y Ctrl+Enter envía. No va siempre
-    encima: un mensaje nuevo del profesor la trae al frente un momento."""
+    Enter envía (Mayús+Enter: salto de línea). No va siempre encima: un
+    mensaje nuevo del profesor la trae al frente un momento."""
 
-    BG, BG2, FG, MUTED = '#1a1d27', '#252840', '#e2e8f0', '#718096'
     MAX_BYTES = 10 * 1024 * 1024
+    ANCHO_BURBUJA = 0.78          # fracción del ancho de la conversación
 
     def __init__(self, root):
         import tkinter.font as tkfont
@@ -2338,81 +2483,114 @@ class _VentanaChat:
         self._n = 0                 # contador de mensajes (prefijo de tags)
         self._vistos = set()        # ids ya pintados
         self._adjuntos = []         # [(ruta, tamaño)] pendientes de enviar
-        self._codigo = tk.BooleanVar(value=False)
+        self._burbujas = []         # [(Text, ancho_px_natural)] para reajustar
+        self._fuente = tkfont.Font(font=_f(11))
         t = self.top = tk.Toplevel(root)
-        t.title('Chat con el profesor')
-        t.configure(bg=self.BG)
-        t.geometry('560x600')
-        t.minsize(380, 360)
+        t.title('VIGIA · Chat con el profesor')
+        t.configure(bg=_T.CARD)
+        _ui_centrar(t, 560, 660)
+        t.minsize(400, 420)
         t.protocol('WM_DELETE_WINDOW', self.ocultar)
 
-        cab = tk.Frame(t, bg=self.BG, padx=14, pady=10)
-        cab.pack(fill='x')
-        tk.Label(cab, text='💬 Chat con el profesor', bg=self.BG, fg=self.FG,
-                 font=('Segoe UI', 13, 'bold')).pack(side='left')
+        _ui_cabecera(t, 'Chat con el profesor', 'Escribe tus dudas o envía archivos')
 
-        marco = tk.Frame(t, bg=self.BG, padx=10)
-        marco.pack(fill='both', expand=True)
-        sb = tk.Scrollbar(marco)
-        sb.pack(side='right', fill='y')
-        self.txt = tk.Text(marco, bg=self.BG, fg=self.FG, wrap='word',
-                           font=('Segoe UI', 11), relief='flat',
-                           highlightthickness=0, padx=6, pady=6,
-                           yscrollcommand=sb.set, cursor='arrow')
-        self.txt.pack(side='left', fill='both', expand=True)
-        sb.config(command=self.txt.yview)
-        try:
-            self.txt.config(tabs=(tkfont.Font(font=self.txt['font']).measure('    '),))
-        except Exception:
-            pass
-        self.txt.tag_configure('cab_prof', foreground='#6ea8ff',
-                               font=('Segoe UI', 9, 'bold'), spacing1=10)
-        self.txt.tag_configure('cab_yo', foreground='#68d391',
-                               font=('Segoe UI', 9, 'bold'), spacing1=10)
-        self.txt.tag_configure('nota', foreground=self.MUTED,
-                               font=('Segoe UI', 9, 'italic'))
-        self.txt.config(state='disabled')
-
-        pie = tk.Frame(t, bg=self.BG, padx=10, pady=8)
-        pie.pack(fill='x')
-        barra = tk.Frame(pie, bg=self.BG)
+        # ── Pie (se empaqueta antes que la conversación para que no se oculte)
+        pie = tk.Frame(t, bg=_T.BG_SOFT)
+        pie.pack(fill='x', side='bottom')
+        tk.Frame(pie, bg=_T.BORDER, height=1).pack(fill='x')
+        barra = tk.Frame(pie, bg=_T.BG_SOFT, padx=12, pady=8)
         barra.pack(fill='x')
-        tk.Checkbutton(barra, text='Código (consola)', variable=self._codigo,
-                       command=self._cambiar_modo, bg=self.BG, fg=self.FG,
-                       selectcolor=self.BG2, activebackground=self.BG,
-                       activeforeground=self.FG, font=('Segoe UI', 9)
-                       ).pack(side='left')
-        tk.Button(barra, text='📎 Adjuntar', command=self._elegir_archivos,
-                  bg=self.BG2, fg=self.FG, relief='flat',
-                  font=('Segoe UI', 9)).pack(side='left', padx=6)
-        self.lbl_adj = tk.Label(barra, text='', bg=self.BG, fg=self.MUTED,
-                                font=('Segoe UI', 8), anchor='w')
+        _ui_boton(barra, '📎  Adjuntar', self._elegir_archivos, 'secundario',
+                  font=_f(9), padx=10, pady=3).pack(side='left', padx=(0, 6))
+        self.lbl_adj = tk.Label(barra, text='', bg=_T.BG_SOFT, fg=_T.MUTED,
+                                font=_f(9), anchor='w')
         self.lbl_adj.pack(side='left', fill='x', expand=True)
-        fila = tk.Frame(pie, bg=self.BG)
-        fila.pack(fill='x', pady=(6, 0))
-        self.entrada = tk.Text(fila, height=3, wrap='word', bg=self.BG2,
-                               fg=self.FG, insertbackground=self.FG,
-                               relief='flat', font=('Segoe UI', 11),
-                               padx=6, pady=4)
-        self.entrada.pack(side='left', fill='x', expand=True)
-        tk.Button(fila, text='Enviar', command=self.enviar, bg='#4f8ef7',
-                  fg='white', relief='flat', font=('Segoe UI', 10, 'bold'),
-                  padx=14).pack(side='left', padx=(8, 0), fill='y')
+        fila = tk.Frame(pie, bg=_T.BG_SOFT, padx=12)
+        fila.pack(fill='x')
+        self.entrada = _ui_campo(fila, height=3, wrap='word')
+        self.entrada.pack(side='left', fill='both', expand=True)
+        _ui_boton(fila, 'Enviar', self.enviar, 'primario', padx=18
+                  ).pack(side='left', padx=(8, 0), fill='y')
+        self.lbl_ayuda = tk.Label(pie, text='', bg=_T.BG_SOFT, fg=_T.FAINT,
+                                  font=_f(8), anchor='w', padx=12, pady=6)
+        self.lbl_ayuda.pack(fill='x')
         self.entrada.bind('<Return>', self._tecla_enter)
-        self.entrada.bind('<Control-Return>', lambda _e: (self.enviar(), 'break')[1])
+
+        # ── Conversación desplazable
+        marco = tk.Frame(t, bg=_T.BG_SOFT)
+        marco.pack(fill='both', expand=True)
+        self.lienzo = tk.Canvas(marco, bg=_T.BG_SOFT, highlightthickness=0, bd=0)
+        sb = _ui_scrollbar(marco, orient='vertical', command=self.lienzo.yview)
+        sb.pack(side='right', fill='y')
+        self.lienzo.pack(side='left', fill='both', expand=True)
+        self.lienzo.configure(yscrollcommand=sb.set)
+        self.lista = tk.Frame(self.lienzo, bg=_T.BG_SOFT, padx=14, pady=10)
+        self._ventana_lista = self.lienzo.create_window(0, 0, window=self.lista, anchor='nw')
+        self.lista.bind('<Configure>', lambda _e: self.lienzo.configure(
+            scrollregion=self.lienzo.bbox('all')))
+        self.lienzo.bind('<Configure>', self._al_redimensionar)
+        self._redim_id = None
+        for ev in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
+            t.bind(ev, self._rueda, add='+')
+        self._vacio = None
+        self._mostrar_vacio()
+        self.lbl_ayuda.config(text='Enter envía · Mayús+Enter salto de línea')
         self.entrada.focus_set()
+
+    # ── Disposición ─────────────────────────────────────────────────────────
+    def _al_redimensionar(self, e):
+        self.lienzo.itemconfigure(self._ventana_lista, width=e.width)
+        if self._redim_id:
+            self.top.after_cancel(self._redim_id)
+        self._redim_id = self.top.after(120, self._reajustar_todo)
+
+    def _reajustar_todo(self):
+        self._redim_id = None
+        for txt, natural in self._burbujas:
+            self._ajustar(txt, natural)
+
+    def _ancho_max(self):
+        ancho = self.lienzo.winfo_width()
+        if ancho < 50:
+            ancho = 520
+        return max(160, int((ancho - 28) * self.ANCHO_BURBUJA) - 26)
+
+    def _ajustar(self, txt, natural):
+        """Ancho de la burbuja según su texto (las cortas, estrechas) y alto
+        según las líneas que ocupa de verdad al ajustar."""
+        try:
+            px = min(natural, self._ancho_max())
+            cero = max(1, self._fuente.measure('0'))
+            txt.config(width=max(4, int(px / cero) + 1))
+            txt.update_idletasks()
+            lineas = txt.count('1.0', 'end-1c', 'displaylines')
+            lineas = (lineas[0] if isinstance(lineas, tuple) else lineas) or 0
+            txt.config(height=max(1, lineas + 1 if txt.get('end-2c') == '\n' else lineas + 1))
+        except tk.TclError:
+            pass
+
+    def _rueda(self, e):
+        try:
+            w = self.top.winfo_containing(e.x_root, e.y_root)
+        except (tk.TclError, KeyError):
+            return
+        if w is None or not str(w).startswith(str(self.lienzo)):
+            return
+        paso = -1 if (getattr(e, 'num', 0) == 4 or getattr(e, 'delta', 0) > 0) else 1
+        self.lienzo.yview_scroll(paso * 3, 'units')
+
+    def _al_final(self):
+        self.top.update_idletasks()
+        self.lienzo.yview_moveto(1.0)
+
+    def _mostrar_vacio(self):
+        self._vacio = tk.Label(self.lista, text='Aún no hay mensajes.\nEl profesor te escribirá aquí.',
+                               bg=_T.BG_SOFT, fg=_T.FAINT, font=_f(10), justify='center')
+        self._vacio.pack(pady=60)
 
     # ── Entrada ──────────────────────────────────────────────────────────────
-    def _cambiar_modo(self):
-        codigo = self._codigo.get()
-        self.entrada.config(font=('DejaVu Sans Mono', 11) if codigo else ('Segoe UI', 11),
-                            fg='#7ee787' if codigo else self.FG,
-                            bg='#0b0f17' if codigo else self.BG2,
-                            height=6 if codigo else 3)
-        self.entrada.focus_set()
-
     def _tecla_enter(self, e):
-        if self._codigo.get() or (e.state & 0x1):    # código o Mayús: salto
+        if e.state & 0x1:                             # Mayús: salto de línea
             return None
         self.enviar()
         return 'break'
@@ -2427,7 +2605,7 @@ class _VentanaChat:
             except OSError:
                 continue
             if total + tam > self.MAX_BYTES:
-                self._nota(f'⚠ Límite de 10 MB: no se adjunta {os.path.basename(r)}')
+                self._nota(f'Límite de 10 MB: no se adjunta {os.path.basename(r)}')
                 continue
             self._adjuntos.append((r, tam))
             total += tam
@@ -2442,7 +2620,6 @@ class _VentanaChat:
         adjuntos = list(self._adjuntos)
         if not texto.strip() and not adjuntos:
             return
-        codigo = self._codigo.get()
         self.entrada.delete('1.0', 'end')
         self._adjuntos = []
         self._pintar_adjuntos()
@@ -2458,7 +2635,7 @@ class _VentanaChat:
                 except OSError as e:
                     print(f"  [!] Chat: no se pudo leer {ruta}: {e}")
             try:
-                sio.emit('chat_reply', {'text': texto, 'code': codigo, 'files': files})
+                sio.emit('chat_reply', {'text': texto, 'code': False, 'files': files})
             except Exception as e:
                 print(f"  [!] Chat: no se pudo enviar: {e}")
         # Leer y codificar archivos grandes fuera del hilo de Tk.
@@ -2466,16 +2643,24 @@ class _VentanaChat:
 
     # ── Conversación ─────────────────────────────────────────────────────────
     def _nota(self, texto):
-        self.txt.config(state='normal')
-        self.txt.insert('end', texto + '\n', ('nota',))
-        self.txt.config(state='disabled')
-        self.txt.see('end')
+        self._quitar_vacio()
+        tk.Label(self.lista, text=texto, bg=_T.BG_SOFT, fg=_T.MUTED,
+                 font=_f(9, 'italic')).pack(pady=4)
+        self._al_final()
+
+    def _quitar_vacio(self):
+        if self._vacio is not None:
+            self._vacio.destroy()
+            self._vacio = None
 
     def cargar(self, mensajes):
-        self.txt.config(state='normal')
-        self.txt.delete('1.0', 'end')
-        self.txt.config(state='disabled')
+        for w in self.lista.winfo_children():
+            w.destroy()
+        self._burbujas.clear()
         self._vistos.clear()
+        self._vacio = None
+        if not mensajes:
+            self._mostrar_vacio()
         for m in mensajes or []:
             self.agregar(m, guardar=False)
 
@@ -2484,39 +2669,63 @@ class _VentanaChat:
         if mid is not None and mid in self._vistos:
             return
         self._vistos.add(mid)
+        self._quitar_vacio()
         self._n += 1
-        t = self.txt
-        t.config(state='normal')
-        if t.index('end-1c') != '1.0':
-            t.insert('end', '\n')
         prof = msg.get('from') == 'prof'
-        t.insert('end', ('Profesor' if prof else 'Tú') + f"  ·  {msg.get('ts', '')}\n",
-                 ('cab_prof' if prof else 'cab_yo',))
+        lado = 'w' if prof else 'e'
+        fondo = _T.CARD_2 if prof else _T.ACCENT_SOFT
+        borde = _T.BORDER if prof else fondo
+
+        caja = tk.Frame(self.lista, bg=_T.BG_SOFT)
+        caja.pack(fill='x', pady=5)
+        tk.Label(caja, text=('Profesor' if prof else 'Tú') + f"  ·  {msg.get('ts', '')}",
+                 bg=_T.BG_SOFT, fg=_T.FAINT, font=_f(8)).pack(anchor=lado, padx=4)
+        burbuja = tk.Frame(caja, bg=fondo, padx=12, pady=8, highlightthickness=1,
+                           highlightbackground=borde)
+        burbuja.pack(anchor=lado, pady=(2, 0))
+        self.burbuja = burbuja   # (para pruebas)
+
         cuerpo = msg.get('html') or ''
         if cuerpo:
+            txt = tk.Text(burbuja, bg=fondo, fg=_T.TEXT, font=_f(11), wrap='word',
+                          relief='flat', bd=0, highlightthickness=0, padx=0, pady=0,
+                          width=10, height=1, cursor='arrow', spacing1=1, spacing3=1,
+                          selectbackground=_T.BORDER_STRONG)
             try:
-                _render_html_mensaje(t, cuerpo, prefijo=f'm{self._n}_')
+                txt.config(tabs=(self._fuente.measure('    '),))
+            except tk.TclError:
+                pass
+            try:
+                _render_html_mensaje(txt, cuerpo, prefijo=f'm{self._n}_')
             except Exception:
-                t.insert('end', re.sub(r'<[^>]+>', '', cuerpo))
+                txt.insert('end', re.sub(r'<[^>]+>', '', cuerpo))
+            # Quitar el salto final que dejan los bloques (<p>, <pre>…).
+            while txt.get('end-2c', 'end-1c') == '\n':
+                txt.delete('end-2c', 'end-1c')
+            txt.config(state='disabled')
+            txt.pack(anchor='w')
+            natural = 0
+            for linea in txt.get('1.0', 'end-1c').split('\n'):
+                natural = max(natural, self._fuente.measure(linea.replace('\t', '    ')) + 8)
+            if 'vigia_consola' in txt.tag_names() and txt.tag_ranges('vigia_consola'):
+                natural = 10 ** 6          # el código usa todo el ancho
+            self._burbujas.append((txt, natural))
+            self._ajustar(txt, natural)
+            self.txt = txt   # último cuerpo (para pruebas)
+
         for att in msg.get('files') or []:
-            if not t.index('end-1c').endswith('.0'):
-                t.insert('end', '\n')
             nombre = att.get('name', 'archivo')
             if att.get('data') and guardar and prof:
                 try:
                     dest = _guardar_adjunto(att)
-                    b = tk.Button(t, text=f'📄 {nombre}  (abrir)', bg=self.BG2,
-                                  fg=self.FG, relief='flat', font=('Segoe UI', 9),
-                                  cursor='hand2',
-                                  command=lambda p=dest: platform_utils.open_file(p))
-                    t.window_create('end', window=b)
-                    t.insert('end', f'  → {dest}\n', ('nota',))
+                    _fila_adjunto(burbuja, nombre, dest, fondo)
                 except Exception as e:
-                    t.insert('end', f'⚠ No se pudo guardar {nombre}: {e}\n', ('nota',))
+                    tk.Label(burbuja, text=f'No se pudo guardar {nombre}: {e}', bg=fondo,
+                             fg=_T.RED, font=_f(9)).pack(anchor='w')
             else:
-                t.insert('end', f'📄 {nombre}\n', ('nota',))
-        t.config(state='disabled')
-        t.see('end')
+                tk.Label(burbuja, text=f'📄  {nombre}', bg=fondo, fg=_T.TEXT_2,
+                         font=_f(9)).pack(anchor='w', pady=(4, 0))
+        self._al_final()
         if prof and guardar:
             self.mostrar(avisar=True)
 
@@ -2546,20 +2755,27 @@ class _VentanaChat:
 
 
 class _VentanaMensaje:
+    """Mensaje del profesor: tarjeta con cabecera, texto enriquecido y
+    adjuntos (guardados en Descargas), con el aspecto del panel."""
+
     def __init__(self, root, msg):
-        import pathlib
-        t = tk.Toplevel(root)
-        t.title(msg.get('title', 'Mensaje'))
-        t.configure(bg='#1a1d27')
+        t = self.top = tk.Toplevel(root)
+        titulo = msg.get('title') or 'Mensaje del profesor'
+        t.title(f'VIGIA · {titulo}')
+        t.configure(bg=_T.CARD)
         t.attributes('-topmost', True)
-        c = tk.Frame(t, bg='#1a1d27', padx=20, pady=20)
-        c.pack()
+        t.resizable(True, True)
+        _ui_cabecera(t, titulo, 'Mensaje del profesor · ' + time.strftime('%H:%M'),
+                     bg=_T.BG_SOFT)
+        c = tk.Frame(t, bg=_T.CARD, padx=22, pady=18)
+        c.pack(fill='both', expand=True)
         body_html = msg.get('body', '')
         body_text = re.sub(r'<[^>]+>', '', body_html).strip()
         if body_text:
-            txt = tk.Text(c, bg='#1a1d27', fg='#e2e8f0', font=('Segoe UI', 12),
-                          wrap='word', height=6, width=52, relief='flat',
-                          highlightthickness=0)
+            txt = tk.Text(c, bg=_T.CARD, fg=_T.TEXT, font=_f(11), wrap='word',
+                          height=6, width=56, relief='flat', bd=0,
+                          highlightthickness=0, spacing1=2, spacing3=2,
+                          selectbackground=_T.ACCENT_SOFT, cursor='arrow')
             try:
                 # Tabulaciones de 4 espacios, como en el compositor del panel.
                 import tkinter.font as tkfont
@@ -2574,29 +2790,227 @@ class _VentanaMensaje:
             # Altura adaptativa al contenido renderizado
             lineas = int(txt.index('end-1c').split('.')[0])
             txt.config(height=max(3, min(18, lineas + 1)), state='disabled')
-            txt.pack()
+            txt.pack(fill='both', expand=True)
         adjuntos = msg.get('attachments', [])
         if adjuntos:
             descargas = platform_utils.get_downloads_dir()
-            tk.Label(c, text='📎 Archivos adjuntos recibidos:', bg='#1a1d27',
-                     fg='#718096', font=('Segoe UI', 9)).pack(
-                         anchor='w', pady=(10 if body_text else 0, 4))
+            tk.Label(c, text='ARCHIVOS ADJUNTOS', bg=_T.CARD, fg=_T.FAINT,
+                     font=_fm(8, 'bold')).pack(anchor='w', pady=(14 if body_text else 0, 6))
             for att in adjuntos:
                 try:
                     dest = _guardar_adjunto(att, descargas)
-                    def _abrir(p=dest):
-                        platform_utils.open_file(p)
-                    fila = tk.Frame(c, bg='#1a1d27')
-                    fila.pack(fill='x', pady=2)
-                    tk.Button(fila, text=f'📄 {att["name"]}', bg='#252840', fg='#e2e8f0',
-                              font=('Segoe UI', 9), relief='flat', anchor='w',
-                              command=_abrir).pack(side='left')
-                    tk.Label(fila, text=f'→ {dest}', bg='#1a1d27', fg='#718096',
-                             font=('Segoe UI', 7)).pack(side='left', padx=(6, 0))
+                    _fila_adjunto(c, att.get('name', 'archivo'), dest, _T.CARD)
                 except Exception as exc:
-                    tk.Label(c, text=f'⚠ Error al guardar {att.get("name", "?")}: {exc}',
-                             bg='#1a1d27', fg='#fc8181', font=('Segoe UI', 8)).pack(anchor='w')
-        tk.Button(c, text="Aceptar", bg='#4f8ef7', fg='white', command=t.destroy).pack(pady=(15, 0))
+                    tk.Label(c, text=f'No se pudo guardar {att.get("name", "?")}: {exc}',
+                             bg=_T.CARD, fg=_T.RED, font=_f(9)).pack(anchor='w')
+        pie = tk.Frame(t, bg=_T.BG_SOFT)
+        pie.pack(fill='x', side='bottom')
+        tk.Frame(pie, bg=_T.BORDER, height=1).pack(fill='x')
+        dentro = tk.Frame(pie, bg=_T.BG_SOFT, padx=16, pady=10)
+        dentro.pack(fill='x')
+        b = _ui_boton(dentro, 'Aceptar', t.destroy, 'primario')
+        b.pack(side='right')
+        t.bind('<Return>', lambda _e: t.destroy())
+        t.bind('<Escape>', lambda _e: t.destroy())
+        b.focus_set()
+
+
+def _fila_adjunto(padre, nombre, ruta, bg):
+    """Adjunto como en el panel: chip con el nombre que abre el archivo, y la
+    carpeta donde se ha guardado en gris."""
+    fila = tk.Frame(padre, bg=bg)
+    fila.pack(fill='x', anchor='w', pady=2)
+    _ui_boton(fila, f'📄  {nombre}', lambda p=ruta: platform_utils.open_file(p),
+              'secundario', font=_f(9), padx=10, pady=4).pack(side='left')
+    tk.Label(fila, text=f'Guardado en {ruta.parent}', bg=bg, fg=_T.FAINT,
+             font=_f(8)).pack(side='left', padx=(8, 0))
+    return fila
+
+
+# ── Ventanas HTML del alumno (vigia_ui.py: GTK + WebKit2GTK) ─────────────────
+# Mensajes, chat y bloqueo se pintan con HTML/CSS, igual que el panel del
+# profesor (ui/*.html con los mismos tokens de diseño). Van en un proceso
+# aparte, como la pizarra. Si no hay GTK/WebKit2GTK (Windows, o faltan
+# paquetes) se usan las ventanas Tk de siempre.
+class _UiHtml:
+    MAX_ARRANQUES = 3
+
+    def __init__(self):
+        self.proc = None
+        self._listo = threading.Event()
+        self._arranques = 0
+        self.desactivada = platform_utils.IS_WINDOWS
+
+    def _script(self):
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vigia_ui.py')
+
+    def disponible(self):
+        """Arranca vigia_ui.py si hace falta. False = usar las ventanas Tk."""
+        if self.desactivada:
+            return False
+        if self.proc and self.proc.poll() is None and self._listo.is_set():
+            return True
+        if self._arranques >= self.MAX_ARRANQUES or not os.path.exists(self._script()):
+            self.desactivada = True
+            return False
+        self._arranques += 1
+        self._listo.clear()
+        try:
+            env = dict(os.environ)
+            env.setdefault('DISPLAY', ':0')
+            self.proc = subprocess.Popen(
+                [sys.executable, self._script()], stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE, text=True, env=env, bufsize=1,
+                stderr=open(platform_utils.get_temp_path('vigia_ui.log'), 'w'))
+        except Exception as e:
+            print(f"  [!] Ventanas HTML no disponibles: {e}")
+            self.desactivada = True
+            return False
+        threading.Thread(target=self._leer, args=(self.proc,), daemon=True,
+                         name='vigia-ui').start()
+        # GTK + WebKit cargan en ~0,5 s; solo se espera la primera vez.
+        if not self._listo.wait(8) or self.proc.poll() is not None:
+            codigo = self.proc.poll()
+            print(f"  [!] Ventanas HTML no disponibles (código {codigo}); se usa Tk.")
+            if codigo == 3:          # sin GTK/WebKit2GTK: no reintentar
+                self.desactivada = True
+            self._matar()
+            return False
+        print("  [✓] Ventanas del alumno en HTML (WebKit2GTK).")
+        return True
+
+    def enviar(self, cmd):
+        if not self.disponible():
+            return False
+        try:
+            self.proc.stdin.write(json.dumps(cmd) + '\n')
+            self.proc.stdin.flush()
+            return True
+        except (OSError, ValueError):
+            self._matar()
+            return False
+
+    def _matar(self):
+        p, self.proc = self.proc, None
+        if p:
+            try:
+                p.stdin.close()
+            except Exception:
+                pass
+            try:
+                p.wait(2)
+            except Exception:
+                p.kill()
+
+    def _leer(self, proc):
+        for linea in proc.stdout:
+            try:
+                d = json.loads(linea)
+            except ValueError:
+                continue
+            ev = d.get('ev')
+            if ev == 'listo':
+                self._listo.set()
+            elif ev == 'chat_enviar':
+                try:
+                    sio.emit('chat_reply', {'text': d.get('text', ''), 'code': False,
+                                            'files': d.get('files') or []})
+                except Exception as e:
+                    print(f"  [!] Chat: no se pudo enviar: {e}")
+            elif ev == 'abrir' and d.get('ruta'):
+                # Solo archivos guardados por VIGIA en Descargas.
+                ruta = os.path.realpath(d['ruta'])
+                if ruta.startswith(os.path.realpath(str(platform_utils.get_downloads_dir()))):
+                    platform_utils.open_file(ruta)
+            elif ev == 'abrir_url':
+                url = str(d.get('url') or '')
+                if url.startswith(('http://', 'https://', 'mailto:')):
+                    try:
+                        import webbrowser
+                        webbrowser.open(url)
+                    except Exception:
+                        pass
+
+    def cerrar(self):
+        self._matar()
+
+
+_UI_HTML = _UiHtml()
+
+
+def _adjuntos_para_html(files, guardar):
+    """Guarda en Descargas los adjuntos con datos y devuelve la lista que se
+    pasa a la página: {name, size, ruta?} (nunca los datos en base64)."""
+    out = []
+    for att in files or []:
+        item = {'name': att.get('name', 'archivo'), 'size': att.get('size') or 0}
+        if guardar and att.get('data'):
+            try:
+                ruta = _guardar_adjunto(att)
+                item['ruta'] = str(ruta)
+                item['size'] = item['size'] or ruta.stat().st_size
+            except Exception as e:
+                print(f"  [!] No se pudo guardar {item['name']}: {e}")
+        out.append(item)
+    return out
+
+
+def _mensaje_html(msg):
+    return _UI_HTML.enviar({
+        'cmd': 'mensaje', 'id': f'{time.time():.6f}',
+        'title': msg.get('title') or 'Mensaje del profesor',
+        'body': msg.get('body', ''), 'ts': time.strftime('%H:%M'),
+        'files': _adjuntos_para_html(msg.get('attachments'), True)})
+
+
+def _chat_html(d):
+    """Lleva una operación del chat (_cola_chat) a la ventana HTML."""
+    op = d['op']
+    if op == 'close':
+        return _UI_HTML.enviar({'cmd': 'chat_cerrar'})
+    if op == 'open':
+        msgs = [dict(m, files=_adjuntos_para_html(m.get('files'), False))
+                for m in d.get('messages') or []]
+        return _UI_HTML.enviar({'cmd': 'chat', 'tipo': 'historial', 'messages': msgs,
+                                'mostrar': True, 'avisar': True})
+    m = d['msg']
+    prof = m.get('from') == 'prof'
+    m = dict(m, files=_adjuntos_para_html(m.get('files'), prof))
+    return _UI_HTML.enviar({'cmd': 'chat', 'tipo': 'mensaje', 'msg': m, 'avisar': prof})
+
+
+class _BloqueoHtml:
+    """Bloqueo con la página HTML. El bloqueo REAL del teclado y el ratón en
+    Wayland lo sigue haciendo el demonio vigia-input (EVIOCGRAB)."""
+
+    def __init__(self):
+        self._vi_grab = _agarrar_input(True)
+        self.ok = _UI_HTML.enviar({'cmd': 'bloquear'})
+        if not self.ok and self._vi_grab:
+            _agarrar_input(False)
+            self._vi_grab = False
+
+    def desbloquear(self):
+        _UI_HTML.enviar({'cmd': 'desbloquear'})
+        if self._vi_grab:
+            _agarrar_input(False)
+            self._vi_grab = False
+
+
+def _agarrar_input(on):
+    if _VIGIA_INPUT is None:
+        return False
+    try:
+        if _VIGIA_INPUT.grab(on):
+            if on:
+                print("  [✓] Pantalla bloqueada (input físico agarrado).")
+            return True
+        if on:
+            print("  [!] Bloqueo: el demonio vigia-input no respondió.")
+    except Exception as e:
+        print(f"  [!] Bloqueo: fallo con el input: {e}")
+    return False
+
 
 class _VentanaBloqueo:
     def __init__(self, root):
@@ -2604,20 +3018,29 @@ class _VentanaBloqueo:
         # el teclado/ratón físicos del alumno vía el demonio root. Así el input
         # queda bloqueado aunque la creación del overlay Tkinter falle.
         # grab_set_global() solo funciona en X11.
-        self._vi_grab = False
-        if _VIGIA_INPUT is not None:
-            try:
-                if _VIGIA_INPUT.grab(True):
-                    self._vi_grab = True
-                    print("  [✓] Pantalla bloqueada (input físico agarrado).")
-                else:
-                    print("  [!] Bloqueo: el demonio vigia-input no respondió.")
-            except Exception as e:
-                print(f"  [!] Bloqueo: fallo al agarrar input: {e}")
-        self.top = tk.Toplevel(root); self.top.attributes('-fullscreen', True, '-topmost', True); self.top.configure(bg='#0a0c14'); self.top.overrideredirect(True)
-        m = tk.Frame(self.top, bg='#0a0c14'); m.place(relx=0.5, rely=0.5, anchor='center')
-        tk.Label(m, text='🔒', bg='#0a0c14', fg='#fc8181', font=('Segoe UI', 80)).pack()
-        tk.Label(m, text='Pantalla bloqueada', bg='#0a0c14', fg='#e2e8f0', font=('Segoe UI', 24, 'bold')).pack()
+        self._vi_grab = _agarrar_input(True)
+        self.top = tk.Toplevel(root); self.top.attributes('-fullscreen', True, '-topmost', True); self.top.configure(bg=_T.BG); self.top.overrideredirect(True)
+        # Velo siempre oscuro (como en el panel) con una tarjeta central.
+        tarjeta = tk.Frame(self.top, bg=_T.CARD, highlightthickness=1,
+                           highlightbackground=_T.BORDER, padx=56, pady=40)
+        tarjeta.place(relx=0.5, rely=0.5, anchor='center')
+        icono = tk.Canvas(tarjeta, width=104, height=104, bg=_T.CARD, highlightthickness=0)
+        icono.pack()
+        icono.create_oval(4, 4, 100, 100, fill=_T.RED_SOFT, outline=_T.RED, width=2)
+        # Candado dibujado (no depende de que haya fuente de emojis).
+        icono.create_arc(36, 26, 68, 62, start=0, extent=180, style='arc',
+                         outline=_T.RED, width=5)
+        icono.create_line(36, 44, 36, 50, fill=_T.RED, width=5)
+        icono.create_line(68, 44, 68, 50, fill=_T.RED, width=5)
+        icono.create_rectangle(30, 48, 74, 80, fill=_T.RED, outline=_T.RED)
+        icono.create_oval(48, 57, 56, 65, fill=_T.RED_SOFT, outline='')
+        icono.create_rectangle(51, 62, 53, 72, fill=_T.RED_SOFT, outline='')
+        tk.Label(tarjeta, text='Pantalla bloqueada', bg=_T.CARD, fg=_T.TEXT,
+                 font=_f(24, 'bold')).pack(pady=(22, 6))
+        tk.Label(tarjeta, text='El profesor ha bloqueado este equipo.\nEspera a que lo desbloquee.',
+                 bg=_T.CARD, fg=_T.MUTED, font=_f(12), justify='center').pack()
+        tk.Label(self.top, text='VIGIA', bg=_T.BG, fg=_T.ACCENT,
+                 font=_fm(10, 'bold')).place(relx=0.5, rely=0.94, anchor='center')
         self.top.update(); self.top.focus_force()
         try: self.top.grab_set_global()
         except: self.top.grab_set()
@@ -2628,9 +3051,8 @@ class _VentanaBloqueo:
             except: pass
     def desbloquear(self):
         self._activa = False
-        if self._vi_grab and _VIGIA_INPUT is not None:
-            try: _VIGIA_INPUT.grab(False)
-            except Exception: pass
+        if self._vi_grab:
+            _agarrar_input(False)
             self._vi_grab = False
         self.top.destroy()
 
@@ -2796,6 +3218,7 @@ class _VentanaPizarra:
 
 def ejecutar_interfaz():
     root = tk.Tk(); root.withdraw(); v_prof = None; v_bloq = None; v_pizarra = None
+    _ui_init(root)
     v_chat = None
     overlay_activa = False
     def check():
@@ -2803,6 +3226,8 @@ def ejecutar_interfaz():
         try:
             while not _cola_chat.empty():
                 d = _cola_chat.get_nowait()
+                if v_chat is None and _chat_html(d):
+                    continue
                 if d['op'] == 'close':
                     if v_chat: v_chat.destruir(); v_chat = None
                     continue
@@ -2827,9 +3252,23 @@ def ejecutar_interfaz():
                 v_prof.fijar_encima(_prof_encima)
             while not _cola_bloqueo.empty():
                 if _cola_bloqueo.get_nowait():
-                    if not v_bloq: v_bloq = _VentanaBloqueo(root)
+                    if not v_bloq:
+                        v_bloq = _BloqueoHtml()
+                        if not v_bloq.ok:
+                            v_bloq = _VentanaBloqueo(root)
                 elif v_bloq: v_bloq.desbloquear(); v_bloq = None
-            while not _cola_mensajes.empty(): _VentanaMensaje(root, _cola_mensajes.get_nowait())
+            if isinstance(v_bloq, _BloqueoHtml) and (
+                    _UI_HTML.proc is None or _UI_HTML.proc.poll() is not None):
+                # Se cayó el proceso de las ventanas HTML con la pantalla
+                # bloqueada: volver a mostrar el bloqueo (o el de Tk).
+                v_bloq.desbloquear()
+                v_bloq = _BloqueoHtml()
+                if not v_bloq.ok:
+                    v_bloq = _VentanaBloqueo(root)
+            while not _cola_mensajes.empty():
+                m = _cola_mensajes.get_nowait()
+                if not _mensaje_html(m):
+                    _VentanaMensaje(root, m)
             while not _cola_overlay.empty():
                 d = _cola_overlay.get_nowait()
                 tipo = d.get('type', '')

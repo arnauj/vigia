@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="es" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<title>Chat con el profesor</title>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="vigia.css">
+<style>
+  #msgs {
+    flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column;
+    gap: 12px; background: var(--bg-soft);
+  }
+  .vacio { margin: auto; color: var(--faint); font-size: 13px; text-align: center; line-height: 1.6; }
+  .msg { max-width: 82%; display: flex; flex-direction: column; gap: 3px; }
+  .msg.yo { align-self: flex-end; align-items: flex-end; }
+  .msg.prof { align-self: flex-start; align-items: flex-start; }
+  .meta { font-size: 11px; color: var(--faint); padding: 0 4px; }
+  .burbuja {
+    padding: 9px 13px; border-radius: 14px; font-size: 14px; line-height: 1.5;
+    background: var(--card-bg-2); border: 1px solid var(--card-border); max-width: 100%;
+  }
+  .msg.prof .burbuja { border-top-left-radius: 4px; }
+  .msg.yo .burbuja { background: var(--accent-soft); border-color: transparent; border-top-right-radius: 4px; }
+  .burbuja .adjuntos { margin-top: 6px; }
+  .burbuja .adjuntos:first-child { margin-top: 0; }
+  .nota { align-self: center; font-size: 12px; color: var(--muted); font-style: italic; }
+  #adj { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 16px 0; background: var(--bg-soft); }
+  #adj:empty { display: none; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text);
+    background: var(--card-bg-2); border: 1px solid var(--card-border); border-radius: 20px;
+    padding: 3px 6px 3px 10px;
+  }
+  .chip button { background: none; border: none; color: var(--muted); cursor: pointer; padding: 0;
+                 display: inline-flex; }
+  .chip button:hover { color: var(--red); }
+  .chip svg { width: 13px; height: 13px; }
+  .escribir { display: flex; align-items: flex-end; gap: 8px; padding: 10px 16px 6px;
+              background: var(--bg-soft); border-top: 1px solid var(--card-border); }
+  #texto {
+    flex: 1; resize: none; min-height: 44px; max-height: 160px; padding: 10px 12px;
+    background: var(--field-bg); color: var(--text); border: 1px solid var(--card-border);
+    border-radius: 10px; font-family: var(--font-ui); font-size: 14px; line-height: 1.45;
+    outline: none; tab-size: 4;
+  }
+  #texto:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+  #texto::placeholder { color: var(--faint); }
+  .escribir .btn { height: 44px; }
+  .btn.icono-solo { width: 44px; padding: 0; justify-content: center; }
+  .pie-chat { display: flex; padding: 0 16px 10px; background: var(--bg-soft); }
+  body.arrastrando #msgs { outline: 2px dashed var(--accent); outline-offset: -8px; }
+</style>
+</head>
+<body>
+  <header class="cab">
+    <span class="marca">VIGIA</span><span class="sep"></span>
+    <span class="icono" id="ico"></span>
+    <div><div class="titulo">Chat con el profesor</div>
+         <div class="sub">Escribe tus dudas o envía archivos</div></div>
+  </header>
+  <div id="msgs"><div class="vacio">Aún no hay mensajes.<br>El profesor te escribirá aquí.</div></div>
+  <div id="adj"></div>
+  <div class="escribir">
+    <button class="btn icono-solo" id="adjuntar" type="button" title="Adjuntar archivos (o arrástralos aquí)"></button>
+    <input type="file" id="archivo" multiple hidden>
+    <textarea id="texto" rows="1" placeholder="Escribe un mensaje…"></textarea>
+    <button class="btn primario" id="enviar" type="button"></button>
+  </div>
+  <div class="pie-chat"><span class="pista">Enter envía · Mayús+Enter salto de línea · hasta 10 MB de archivos</span></div>
+<script src="comun.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  $('ico').innerHTML = vigia.icono('message-circle');
+  $('adjuntar').innerHTML = vigia.icono('paperclip');
+  $('enviar').innerHTML = `${vigia.icono('send')} Enviar`;
+  const MAX = 10 * 1024 * 1024;
+  let pendientes = [];          // [{name, type, size, data}]
+  const vistos = new Set();
+
+  function quitarVacio() { document.querySelector('#msgs .vacio')?.remove(); }
+  function alFinal() { const m = $('msgs'); m.scrollTop = m.scrollHeight; }
+
+  function pintar(m) {
+    if (m.id != null) { if (vistos.has(m.id)) return; vistos.add(m.id); }
+    quitarVacio();
+    const prof = m.from === 'prof';
+    const div = document.createElement('div');
+    div.className = `msg ${prof ? 'prof' : 'yo'}`;
+    div.innerHTML = `<div class="meta">${prof ? 'Profesor' : 'Tú'} · ${vigia.esc(m.ts || '')}</div>`;
+    const b = document.createElement('div');
+    b.className = 'burbuja rico';
+    if (m.html) { const c = document.createElement('div'); c.innerHTML = vigia.sanear(m.html); b.appendChild(c); }
+    if (m.files?.length) {
+      const l = document.createElement('div'); l.className = 'adjuntos';
+      m.files.forEach(f => l.appendChild(vigia.adjunto(f)));
+      b.appendChild(l);
+    }
+    div.appendChild(b);
+    $('msgs').appendChild(div);
+    alFinal();
+  }
+
+  function nota(t) {
+    quitarVacio();
+    const n = document.createElement('div'); n.className = 'nota'; n.textContent = t;
+    $('msgs').appendChild(n); alFinal();
+  }
+
+  vigia.al_recibir(d => {
+    if (d.tipo === 'historial') {
+      vistos.clear();
+      $('msgs').innerHTML = '';
+      if (!d.messages?.length)
+        $('msgs').innerHTML = '<div class="vacio">Aún no hay mensajes.<br>El profesor te escribirá aquí.</div>';
+      (d.messages || []).forEach(pintar);
+    } else if (d.tipo === 'mensaje') {
+      pintar(d.msg);
+    } else if (d.tipo === 'nota') {
+      nota(d.texto);
+    }
+    $('texto').focus();
+  });
+
+  function pintarPendientes() {
+    const el = $('adj'); el.innerHTML = '';
+    pendientes.forEach((f, i) => {
+      const c = document.createElement('span'); c.className = 'chip';
+      c.innerHTML = `${vigia.icono('file')} ${vigia.esc(f.name)} <button title="Quitar">${vigia.icono('x')}</button>`;
+      c.querySelector('button').onclick = () => { pendientes.splice(i, 1); pintarPendientes(); };
+      el.appendChild(c);
+    });
+  }
+
+  async function anadir(files) {
+    let usado = pendientes.reduce((s, f) => s + f.size, 0);
+    for (const f of Array.from(files)) {
+      if (usado + f.size > MAX) { nota(`Límite de 10 MB: no se adjunta ${f.name}`); continue; }
+      const data = await new Promise(res => {
+        const r = new FileReader();
+        r.onload = e => res(String(e.target.result).split(',')[1] || '');
+        r.readAsDataURL(f);
+      });
+      pendientes.push({ name: f.name, type: f.type || 'application/octet-stream', size: f.size, data });
+      usado += f.size;
+    }
+    pintarPendientes();
+  }
+
+  function enviar() {
+    const texto = $('texto').value;
+    if (!texto.trim() && !pendientes.length) { $('texto').focus(); return; }
+    vigia.enviar({ ev: 'chat_enviar', text: texto, files: pendientes });
+    $('texto').value = ''; ajustarAlto();
+    pendientes = []; pintarPendientes();
+    $('texto').focus();
+  }
+
+  function ajustarAlto() {
+    const t = $('texto'); t.style.height = 'auto';
+    t.style.height = Math.min(160, Math.max(44, t.scrollHeight + 2)) + 'px';
+  }
+
+  $('enviar').onclick = enviar;
+  $('adjuntar').onclick = () => $('archivo').click();
+  $('archivo').onchange = (e) => { anadir(e.target.files); e.target.value = ''; };
+  $('texto').addEventListener('input', ajustarAlto);
+  $('texto').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); enviar(); }
+    else if (e.key === 'Tab') {
+      e.preventDefault();
+      const t = e.target, i = t.selectionStart;
+      t.setRangeText('\t', i, t.selectionEnd, 'end');
+    }
+  });
+  $('texto').addEventListener('paste', (e) => {
+    if (e.clipboardData?.files?.length) { e.preventDefault(); anadir(e.clipboardData.files); }
+  });
+  document.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('arrastrando'); });
+  document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('arrastrando'); });
+  document.addEventListener('drop', e => {
+    e.preventDefault(); document.body.classList.remove('arrastrando');
+    if (e.dataTransfer?.files?.length) anadir(e.dataTransfer.files);
+  });
+</script>
+</body>
+</html>

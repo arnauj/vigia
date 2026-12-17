@@ -33,7 +33,7 @@ python3 client.py [ip_servidor] [puerto]
 bash instalar.sh                               # Instalador gráfico tkinter (servidor o cliente)
 bash instalar_servidor.sh                      # Instala deps Python + desktop (sin arranque automático)
 bash instalar_cliente.sh [IP_DEL_SERVIDOR]     # Idem para alumnos; auto-detecta X.X.X.2 si no se pasa IP
-bash build_debs.sh                             # Genera dist/vigia-server_1.2.2_amd64.deb y vigia-client_1.2.2_all.deb
+bash build_debs.sh                             # Genera dist/vigia-server_1.2.3_amd64.deb y vigia-client_1.2.3_all.deb
 ```
 
 ## Architecture
@@ -208,6 +208,33 @@ vigia_input.py ─────────────────────�
   Cliente: clase VigiaInput (la usa client.py). Requiere python3-evdev (apt).
   Coordenadas: client.py normaliza x_px/ancho_monitor*32767 antes de enviar.
 
+vigia_ui.py + ui/ ───────────────────────────────────────────────────
+  Ventanas del ALUMNO en HTML, con la misma tecnología y diseño que el panel:
+  ui/mensaje.html (mensaje del profesor: HTML enriquecido + adjuntos),
+  ui/chat.html (burbujas, adjuntos por botón/arrastrar/pegar; Enter envía,
+  Mayús+Enter salto; sin botón de código/consola) y ui/bloqueo.html (un velo
+  por monitor, siempre encima, grab de GDK). ui/vigia.css copia los TOKENS de
+  color del panel: test_ui_html.py falla si se separan (al cambiar la paleta
+  del panel, copiarla también allí) y prohíbe colores literales en sus reglas.
+  ui/comun.js: puente (vigia.recibir / vigia.enviar → postMessage «vigia»),
+  iconos lucide EN LÍNEA (el alumno puede no tener Internet; Geist va por
+  Google Fonts con respaldo del sistema) y vigia.sanear() (quita script,
+  on*, javascript:) para el HTML del profesor.
+  vigia_ui.py: proceso GTK + WebKit2GTK aparte (como la pizarra), JSON por
+  stdin/stdout, GDK_BACKEND=x11 (en Wayland nativo GTK3 no hace «siempre
+  encima»), sin GPU como el lanzador. Sale con código 3 si no hay GTK/WebKit.
+  En client.py, _UiHtml lo arranca la primera vez que hace falta (espera
+  «listo» hasta 8 s; 3 reintentos) y _mensaje_html/_chat_html/_BloqueoHtml le
+  pasan los datos; si no está disponible (Windows o faltan paquetes) se usan
+  las ventanas Tk de RESPALDO, que también llevan el estilo del panel (_T,
+  _ui_boton, _ui_cabecera… en client.py). Los adjuntos los guarda client.py en
+  Descargas y a la página solo le llega {name,size,ruta}; «abrir» solo abre
+  rutas dentro de Descargas. Si el proceso muere con la pantalla bloqueada,
+  el bucle de Tk vuelve a bloquear. El bloqueo real en Wayland sigue siendo
+  EVIOCGRAB vía vigia-input (_agarrar_input).
+  Prueba fuera de pantalla: VIGIA_UI_PRUEBA=1 (Gtk.OffscreenWindow + comando
+  «evaluar» que devuelve el resultado de un JS).
+
 vigia-launcher.py ──────────────────────────────────────────────────
   Lanzador principal del panel del profesor. Orden de preferencia:
   1. Chrome/Chromium en modo --app (getDisplayMedia nativo, sin toolbar,
@@ -324,10 +351,9 @@ templates/dashboard.html ──────────────────�
   CHAT (#chat-panel): ventana flotante NO modal (z 900, por encima de la vista
   en directo: se puede chatear mientras se controla). Se abre con «Más → Abrir
   chat» o el globo de no leídos de la tarjeta (.chat-badge). Editor
-  contenteditable: negrita/cursiva/listas/enlace, código en línea y bloque
-  «Consola» (<pre><code>; dentro, Enter = salto y Ctrl+Enter envía; al enviar
-  _limpiarHtmlChat pasa cada <pre> a texto puro con innerText: Chrome mete <br>
-  y tabs envueltos). Adjuntos (botón, arrastrar o pegar) hasta 10 MB. Las teclas
+  contenteditable: negrita/cursiva/listas/enlace (SIN botones de código ni de
+  consola: el usuario los quitó; un <pre> pegado se sigue limpiando con
+  _limpiarHtmlChat, que lo pasa a texto puro con innerText). Adjuntos (botón, arrastrar o pegar) hasta 10 MB. Las teclas
   del panel de chat hacen stopPropagation (no son atajos ni van al alumno).
   PIZARRA: dock flotante #pz-dock (herramientas _PZ_TOOLS con atajo de una
   letra: M ratón, P pincel, H rotulador, L línea, A flecha, R rect, E elipse,
@@ -366,8 +392,8 @@ client.py ───────────────────────�
   stream → PipeWireBackend.zona_logica()) o, si no la da, del monitor con la
   misma relación de aspecto; se recalcula en viewer_start (máx. cada 10 s).
   Con un solo monitor no hay mapa (directo).
-  _VentanaChat: chat con el profesor (Tk). Enter envía, Mayús+Enter salto; con
-  «Código (consola)» Enter es salto y Ctrl+Enter envía. Adjuntos del profesor
+  _VentanaChat: chat con el profesor en Tk, RESPALDO de ui/chat.html. Enter
+  envía, Mayús+Enter salto. Adjuntos del profesor
   a ~/Descargas (_guardar_adjunto). _render_html_mensaje(txt, html, prefijo):
   el prefijo separa los tags de cada mensaje en el mismo Text; <pre> sale con
   estilo consola (tag vigia_consola).
@@ -463,9 +489,9 @@ test_kwin_info.py ────────────────────�
   servidor se prueban en test_streaming.py; kscreen-doctor/recorte en
   test_desktop_session.py.
 
-test_chat.py / test_chat_browser.py / test_pizarra_browser.py ──────────
+test_chat.py / test_chat_browser.py / test_pizarra_browser.py / test_ui_html.py
   Chat en el servidor (test client de Flask-SocketIO) y en Chrome (playwright:
-  editor, consola, adjuntos, escapado, avisos), y pizarra + control remoto del
+  editor, adjuntos, escapado, avisos), y pizarra + control remoto del
   panel en Chrome con un alumno sintético.
 
 test_remote_control.py ─────────────────────────────────────────────
@@ -480,12 +506,12 @@ test_remote_control.py ───────────────────
 
 build_debs.sh ──────────────────────────────────────────────────────
   Script principal de empaquetado. Genera dos .deb en dist/:
-  - vigia-server_1.2.2_amd64.deb  → instala en /opt/vigia-server/
+  - vigia-server_1.2.3_amd64.deb  → instala en /opt/vigia-server/
       postinst: recrea el venv (--system-site-packages), instala solo lo
       que falte (wheels puros → red → aviso, nunca aborta), crea desktop
       en /usr/share/applications/ y retira el antiguo servicio systemd
       (el servidor ya NO arranca solo: se abre desde el menú).
-  - vigia-client_1.2.2_all.deb   → instala en /opt/vigia-client/
+  - vigia-client_1.2.3_all.deb   → instala en /opt/vigia-client/
       usa debconf para preguntar la IP del servidor durante la instalación.
       postinst: idem venv + deps, habilita ydotoold (Wayland), crea
       desktop + XDG autostart GLOBAL (/etc/xdg/autostart: se abre solo al
@@ -623,11 +649,11 @@ para paquetes Python puros (sus wheels `py3-none-any` valen en cualquier Python)
 ## Packaging
 
 ```bash
-bash build_debs.sh   # genera dist/vigia-server_1.2.2_amd64.deb y vigia-client_1.2.2_all.deb
+bash build_debs.sh   # genera dist/vigia-server_1.2.3_amd64.deb y vigia-client_1.2.3_all.deb
 
 # Instalar
-sudo apt install ./dist/vigia-server_1.2.2_amd64.deb
-sudo apt install ./dist/vigia-client_1.2.2_all.deb
+sudo apt install ./dist/vigia-server_1.2.3_amd64.deb
+sudo apt install ./dist/vigia-client_1.2.3_all.deb
 
 # Desinstalar
 sudo dpkg -r vigia-server
@@ -648,14 +674,14 @@ El servidor se instala en `/opt/vigia-server/`. El cliente en `/opt/vigia-client
 bash build_debs.sh
 ```
 
-Esto garantiza que `dist/vigia-server_1.2.2_amd64.deb` y `dist/vigia-client_1.2.2_all.deb` estén siempre sincronizados con el código fuente.
+Esto garantiza que `dist/vigia-server_1.2.3_amd64.deb` y `dist/vigia-client_1.2.3_all.deb` estén siempre sincronizados con el código fuente.
 
 ### Qué cambios afectan a qué paquete
 
 | Archivo/componente modificado | Paquete a regenerar |
 |---|---|
-| `server.py`, `vigia-launcher.py`, `templates/`, `instalar_servidor.sh`, `img/` | `vigia-server_1.2.2_amd64.deb` |
-| `client.py`, `vigia_overlay.py`, `vigia_input.py`, `instalar_cliente.sh` | `vigia-client_1.2.2_all.deb` |
+| `server.py`, `vigia-launcher.py`, `templates/`, `instalar_servidor.sh`, `img/` | `vigia-server_1.2.3_amd64.deb` |
+| `client.py`, `vigia_overlay.py`, `vigia_input.py`, `vigia_ui.py`, `ui/`, `instalar_cliente.sh` | `vigia-client_1.2.3_all.deb` |
 | `platform_utils.py`, `screen_capture.py`, `kwin_info.py`, `pipewire_capture.py` o cualquier cambio global | **Ambos** paquetes |
 
 > Nunca entregar ni documentar un cambio sin haber ejecutado `bash build_debs.sh` y verificado que los `.deb` de `dist/` se han actualizado correctamente.
