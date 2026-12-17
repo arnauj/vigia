@@ -101,6 +101,11 @@ class Ventana:
             except GLib.Error:
                 pass
             self.win.connect('delete-event', self._cerrar_wm)
+            self.win.connect('focus-in-event', lambda w, _e: w.set_urgency_hint(False))
+            # Ventana normal: se mueve, se redimensiona y se minimiza con los
+            # botones del escritorio (KWin).
+            self.win.set_resizable(True)
+            self.win.set_type_hint(Gdk.WindowTypeHint.NORMAL)
         else:
             self.win.set_size_request(ancho, alto)
         ucm = WebKit2.UserContentManager()
@@ -202,8 +207,17 @@ class Ventana:
         if self.al_destruir:
             self.al_destruir(self)
 
+    def minimizada(self):
+        gw = self.win.get_window() if self.win else None
+        return bool(gw and gw.get_state() & Gdk.WindowState.ICONIFIED)
+
     def mostrar(self, avisar=False):
         if PRUEBA or self.win is None:
+            return
+        if avisar and self.win.get_visible() and self.minimizada():
+            # El alumno la ha minimizado: no se la abrimos de golpe, solo
+            # parpadea en la barra de tareas hasta que la abra.
+            self.win.set_urgency_hint(True)
             return
         self.win.show_all()
         self.win.present()
@@ -320,6 +334,10 @@ class Gestor:
         if nuevo:
             self.chat = Ventana('chat.html', 'VIGIA · Chat con el profesor', 560, 680,
                                 al_cerrar='ocultar')
+            if not PRUEBA:
+                geo = Gdk.Geometry()
+                geo.min_width, geo.min_height = 340, 360
+                self.chat.win.set_geometry_hints(None, geo, Gdk.WindowHints.MIN_SIZE)
         datos = {k: v for k, v in c.items() if k not in ('cmd', 'mostrar', 'avisar')}
         self.chat.enviar(datos)
         if nuevo or c.get('mostrar') or c.get('avisar'):

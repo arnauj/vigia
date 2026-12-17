@@ -33,7 +33,7 @@ python3 client.py [ip_servidor] [puerto]
 bash instalar.sh                               # Instalador gráfico tkinter (servidor o cliente)
 bash instalar_servidor.sh                      # Instala deps Python + desktop (sin arranque automático)
 bash instalar_cliente.sh [IP_DEL_SERVIDOR]     # Idem para alumnos; auto-detecta X.X.X.2 si no se pasa IP
-bash build_debs.sh                             # Genera dist/vigia-server_1.2.3_amd64.deb y vigia-client_1.2.3_all.deb
+bash build_debs.sh                             # Genera dist/vigia-server_1.2.4_amd64.deb y vigia-client_1.2.4_all.deb
 ```
 
 ## Architecture
@@ -211,8 +211,10 @@ vigia_input.py ─────────────────────�
 vigia_ui.py + ui/ ───────────────────────────────────────────────────
   Ventanas del ALUMNO en HTML, con la misma tecnología y diseño que el panel:
   ui/mensaje.html (mensaje del profesor: HTML enriquecido + adjuntos),
-  ui/chat.html (burbujas, adjuntos por botón/arrastrar/pegar; Enter envía,
-  Mayús+Enter salto; sin botón de código/consola) y ui/bloqueo.html (un velo
+  ui/chat.html (burbujas, emojis, adjuntos por botón/arrastrar/pegar; Enter
+  envía, Mayús+Enter salto; sin botón de código/consola; ventana normal que
+  se redimensiona y minimiza; minimizada, un mensaje nuevo solo la hace
+  parpadear en la barra de tareas) y ui/bloqueo.html (un velo
   por monitor, siempre encima, grab de GDK). ui/vigia.css copia los TOKENS de
   color del panel: test_ui_html.py falla si se separan (al cambiar la paleta
   del panel, copiarla también allí) y prohíbe colores literales en sus reglas.
@@ -348,12 +350,19 @@ templates/dashboard.html ──────────────────�
   icono, .settings-hint 0.74rem, .settings-row 0.82rem, .settings-btn); nada de
   estilos sueltos o la sección nueva desentona (pasó con «Orden de los alumnos»).
   lucide ignora size=: el tamaño de los iconos se fija por CSS (svg {width}).
-  CHAT (#chat-panel): ventana flotante NO modal (z 900, por encima de la vista
-  en directo: se puede chatear mientras se controla). Se abre con «Más → Abrir
-  chat» o el globo de no leídos de la tarjeta (.chat-badge). Editor
-  contenteditable: negrita/cursiva/listas/enlace (SIN botones de código ni de
-  consola: el usuario los quitó; un <pre> pegado se sigue limpiando con
-  _limpiarHtmlChat, que lo pasa a texto puro con innerText). Adjuntos (botón, arrastrar o pegar) hasta 10 MB. Las teclas
+  CHAT: UNA VENTANA POR ALUMNO (_chatWins {clave: ventana}, creada desde
+  <template id="chat-tpl"> por _crearVentanaChat): varias a la vez, no modales
+  (z 900+, la activa encima, por encima de la vista en directo). Se arrastran
+  por la cabecera (la cabecera nunca sale de la pantalla), se redimensionan
+  por cualquier borde (.chat-rz n/s/e/w/ne/nw/se/sw, mín. 300×300) y se
+  minimizan (botón, doble clic en la cabecera o Esc) a pestañas centradas
+  abajo (#chat-dock, con los no leídos). Nada de ids dentro de la plantilla:
+  todo va por clases y data-a/data-fmt. Se abre con «Más → Abrir chat» o el
+  globo de no leídos de la tarjeta (.chat-badge). Editor contenteditable:
+  negrita/cursiva/listas/enlace y EMOJIS (EMOJIS + _selectorEmojis, la misma
+  lista que ui/comun.js: test_ui_html.py lo comprueba; un mensaje solo de
+  emojis se pinta grande, .solo-emoji). SIN botones de código ni de consola
+  (el usuario los quitó; un <pre> pegado se limpia con _limpiarHtmlChat). Adjuntos (botón, arrastrar o pegar) hasta 10 MB. Las teclas
   del panel de chat hacen stopPropagation (no son atajos ni van al alumno).
   PIZARRA: dock flotante #pz-dock (herramientas _PZ_TOOLS con atajo de una
   letra: M ratón, P pincel, H rotulador, L línea, A flecha, R rect, E elipse,
@@ -506,12 +515,12 @@ test_remote_control.py ───────────────────
 
 build_debs.sh ──────────────────────────────────────────────────────
   Script principal de empaquetado. Genera dos .deb en dist/:
-  - vigia-server_1.2.3_amd64.deb  → instala en /opt/vigia-server/
+  - vigia-server_1.2.4_amd64.deb  → instala en /opt/vigia-server/
       postinst: recrea el venv (--system-site-packages), instala solo lo
       que falte (wheels puros → red → aviso, nunca aborta), crea desktop
       en /usr/share/applications/ y retira el antiguo servicio systemd
       (el servidor ya NO arranca solo: se abre desde el menú).
-  - vigia-client_1.2.3_all.deb   → instala en /opt/vigia-client/
+  - vigia-client_1.2.4_all.deb   → instala en /opt/vigia-client/
       usa debconf para preguntar la IP del servidor durante la instalación.
       postinst: idem venv + deps, habilita ydotoold (Wayland), crea
       desktop + XDG autostart GLOBAL (/etc/xdg/autostart: se abre solo al
@@ -649,11 +658,11 @@ para paquetes Python puros (sus wheels `py3-none-any` valen en cualquier Python)
 ## Packaging
 
 ```bash
-bash build_debs.sh   # genera dist/vigia-server_1.2.3_amd64.deb y vigia-client_1.2.3_all.deb
+bash build_debs.sh   # genera dist/vigia-server_1.2.4_amd64.deb y vigia-client_1.2.4_all.deb
 
 # Instalar
-sudo apt install ./dist/vigia-server_1.2.3_amd64.deb
-sudo apt install ./dist/vigia-client_1.2.3_all.deb
+sudo apt install ./dist/vigia-server_1.2.4_amd64.deb
+sudo apt install ./dist/vigia-client_1.2.4_all.deb
 
 # Desinstalar
 sudo dpkg -r vigia-server
@@ -674,14 +683,14 @@ El servidor se instala en `/opt/vigia-server/`. El cliente en `/opt/vigia-client
 bash build_debs.sh
 ```
 
-Esto garantiza que `dist/vigia-server_1.2.3_amd64.deb` y `dist/vigia-client_1.2.3_all.deb` estén siempre sincronizados con el código fuente.
+Esto garantiza que `dist/vigia-server_1.2.4_amd64.deb` y `dist/vigia-client_1.2.4_all.deb` estén siempre sincronizados con el código fuente.
 
 ### Qué cambios afectan a qué paquete
 
 | Archivo/componente modificado | Paquete a regenerar |
 |---|---|
-| `server.py`, `vigia-launcher.py`, `templates/`, `instalar_servidor.sh`, `img/` | `vigia-server_1.2.3_amd64.deb` |
-| `client.py`, `vigia_overlay.py`, `vigia_input.py`, `vigia_ui.py`, `ui/`, `instalar_cliente.sh` | `vigia-client_1.2.3_all.deb` |
+| `server.py`, `vigia-launcher.py`, `templates/`, `instalar_servidor.sh`, `img/` | `vigia-server_1.2.4_amd64.deb` |
+| `client.py`, `vigia_overlay.py`, `vigia_input.py`, `vigia_ui.py`, `ui/`, `instalar_cliente.sh` | `vigia-client_1.2.4_all.deb` |
 | `platform_utils.py`, `screen_capture.py`, `kwin_info.py`, `pipewire_capture.py` o cualquier cambio global | **Ambos** paquetes |
 
 > Nunca entregar ni documentar un cambio sin haber ejecutado `bash build_debs.sh` y verificado que los `.deb` de `dist/` se han actualizado correctamente.

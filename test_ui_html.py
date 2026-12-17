@@ -38,6 +38,13 @@ class TokensIguales(unittest.TestCase):
             self.assertTrue(a)
             self.assertEqual(a, b, f'ui/vigia.css se ha separado del panel en {sel_panel}')
 
+    def test_mismos_emojis_que_el_panel(self):
+        panel = open(os.path.join(DIR, 'templates', 'dashboard.html'), encoding='utf-8').read()
+        comun = open(os.path.join(DIR, 'ui', 'comun.js'), encoding='utf-8').read()
+        lista = lambda t: re.findall(r"\['([^']+)', '([^']+)'\]", t[t.index('const EMOJIS'):])[:4]
+        self.assertEqual(len(lista(panel)), 4)
+        self.assertEqual(lista(panel), lista(comun))
+
     def test_sin_colores_literales_en_las_reglas(self):
         css = open(os.path.join(DIR, 'ui', 'vigia.css'), encoding='utf-8').read()
         reglas = css[css.index('* { box-sizing'):]
@@ -127,6 +134,22 @@ class PaginasWebKit(unittest.TestCase):
         d = self.ev('chat_enviar')
         self.assertEqual(d['text'], 'duda')
         self.assertEqual(d['files'], [])
+
+    def test_chat_emojis(self):
+        self.send({'cmd': 'chat', 'tipo': 'historial', 'mostrar': True, 'messages': [
+            {'id': 1, 'from': 'prof', 'ts': '1', 'html': '👍', 'files': []}]})
+        self.assertTrue(self.evaluar('!!document.querySelector(".burbuja.solo-emoji")', 'chat'))
+        self.send({'cmd': 'evaluar', 'clave': 'chat', 'js':
+                   'const t = document.getElementById("texto"); t.value = "ok "; t.setSelectionRange(3, 3);'
+                   'document.getElementById("emoji").click();'
+                   'const pop = document.getElementById("emojis");'
+                   'pop.querySelector(".emoji-grid button[title=\'😀\']").click();'
+                   'JSON.stringify([pop.hidden, t.value, pop.querySelectorAll(".emoji-tabs button").length])'})
+        self.assertEqual(json.loads(self.ev('resultado')['valor']), [False, 'ok 😀', 4])
+        self.send({'cmd': 'evaluar', 'clave': 'chat',
+                   'js': 'document.getElementById("enviar").click(); document.getElementById("emojis").hidden'})
+        self.assertEqual(self.ev('chat_enviar')['text'], 'ok 😀')
+        self.assertTrue(self.ev('resultado')['valor'])
 
     def test_bloqueo(self):
         self.send({'cmd': 'bloquear'})

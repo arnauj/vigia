@@ -173,6 +173,27 @@ button.adjunto:hover { border-color: var(--accent); color: var(--accent); }
 .adjunto.inerte { cursor: default; color: var(--text-2); }
 .adjunto span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* Selector de emojis (igual que en el panel) */
+.emoji-pop {
+  position: absolute; left: 6px; bottom: calc(100% + 6px); z-index: 5;
+  width: 300px; max-width: calc(100% - 12px);
+  background: var(--card-bg); border: 1px solid var(--card-border);
+  border-radius: 10px; box-shadow: var(--shadow); padding: 6px;
+}
+.emoji-pop[hidden] { display: none; }
+.emoji-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--card-border); padding-bottom: 4px; margin-bottom: 4px; }
+.emoji-tabs button {
+  flex: 1; background: none; border: none; border-radius: 6px; padding: 3px 0;
+  font-size: 16px; cursor: pointer; opacity: .55;
+}
+.emoji-tabs button.on, .emoji-tabs button:hover { opacity: 1; background: var(--card-bg-2); }
+.emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 1px; max-height: 176px; overflow-y: auto; }
+.emoji-grid button {
+  background: none; border: none; border-radius: 6px; font-size: 20px; line-height: 1;
+  padding: 5px 0; cursor: pointer;
+}
+.emoji-grid button:hover { background: var(--card-bg-2); }
+
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--card-bg-2); border-radius: 6px; border: 2px solid transparent; background-clip: padding-box; }
 ::-webkit-scrollbar-thumb:hover { background: var(--border-strong); background-clip: padding-box; border: 2px solid transparent; }

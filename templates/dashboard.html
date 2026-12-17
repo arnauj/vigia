@@ -744,33 +744,42 @@
     }
     .attach-chip-remove:hover { color: var(--red); }
 
-    /* ── Chat con un alumno (ventana flotante, no modal) ── */
-    #chat-panel {
-      display: none; position: fixed; right: 20px; bottom: 20px; z-index: 900;
-      width: min(460px, calc(100vw - 40px)); height: min(620px, calc(100vh - 40px));
+    /* ── Chat con los alumnos: ventanas flotantes (varias a la vez), no modales.
+          Se arrastran por la cabecera, se redimensionan por cualquier borde y
+          se minimizan a #chat-dock. ── */
+    .chat-win {
+      display: flex; position: fixed; z-index: 900;
+      width: 420px; height: 560px; min-width: 300px; min-height: 300px;
+      max-width: calc(100vw - 8px); max-height: calc(100vh - 8px);
       background: var(--card-bg); border: 1px solid var(--card-border);
       border-radius: 12px; box-shadow: var(--shadow);
       flex-direction: column; overflow: hidden;
     }
-    #chat-panel.show { display: flex; }
-    #chat-header {
-      display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+    .chat-win.min { display: none; }
+    .chat-win.activa { border-color: var(--border-strong); }
+    .chat-win.moviendo { user-select: none; }
+    .chat-win.moviendo * { pointer-events: none; }
+    .chat-head {
+      display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px;
       border-bottom: 1px solid var(--card-border); background: var(--well);
+      cursor: grab; user-select: none; touch-action: none;
     }
-    #chat-header .chat-title { flex: 1; min-width: 0; }
-    #chat-name {
+    .chat-win.moviendo .chat-head { cursor: grabbing; }
+    .chat-head > svg { width: 18px; height: 18px; color: var(--accent); flex-shrink: 0; }
+    .chat-head .chat-title { flex: 1; min-width: 0; }
+    .chat-name {
       font-size: 14px; font-weight: 600; color: var(--text);
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
-    #chat-state { font-size: 11px; color: var(--muted); }
-    #chat-state.off { color: var(--red); }
-    #chat-header button {
+    .chat-state { font-size: 11px; color: var(--muted); }
+    .chat-state.off { color: var(--red); }
+    .chat-head button {
       background: none; border: none; color: var(--muted); cursor: pointer;
       padding: 5px; border-radius: 6px; display: inline-flex;
     }
-    #chat-header button svg { width: 16px; height: 16px; }
-    #chat-header button:hover { color: var(--text); background: var(--card-bg-2); }
-    #chat-msgs {
+    .chat-head button svg { width: 16px; height: 16px; }
+    .chat-head button:hover { color: var(--text); background: var(--card-bg-2); }
+    .chat-msgs {
       flex: 1; overflow-y: auto; padding: 12px; display: flex;
       flex-direction: column; gap: 10px; background: var(--bg-soft);
     }
@@ -785,23 +794,24 @@
       border: 1px solid var(--card-border); overflow-wrap: anywhere; max-width: 100%;
     }
     .chat-msg.prof .chat-bubble { background: var(--accent-soft); border-color: transparent; }
+    .chat-bubble.solo-emoji { font-size: 30px; line-height: 1.2; background: none; border-color: transparent; padding: 0 4px; }
     .chat-bubble p { margin: 0 0 4px; }
     .chat-bubble p:last-child { margin-bottom: 0; }
     .chat-bubble ul, .chat-bubble ol { padding-left: 20px; margin: 2px 0; }
     .chat-bubble a { color: var(--accent); }
-    .chat-bubble code, #chat-input code {
+    .chat-bubble code, .chat-input code {
       font-family: var(--font-mono); font-size: 12.5px;
       background: var(--code-bg); color: var(--code-out);
       padding: 1px 5px; border-radius: 4px;
     }
-    .chat-bubble pre, #chat-input pre {
+    .chat-bubble pre, .chat-input pre {
       position: relative; margin: 6px 0; padding: 10px 12px; border-radius: 8px;
       background: var(--code-bg); color: var(--code-out);
       font-family: var(--font-mono); font-size: 12.5px; line-height: 1.45;
       white-space: pre-wrap; overflow-x: auto; tab-size: 4;
       border: 1px solid var(--card-border);
     }
-    .chat-bubble pre code, #chat-input pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
+    .chat-bubble pre code, .chat-input pre code { background: none; padding: 0; font-size: inherit; color: inherit; }
     .chat-copy {
       position: absolute; top: 4px; right: 4px; font-size: 10.5px;
       background: var(--card-bg-2); color: var(--muted);
@@ -822,35 +832,99 @@
     .chat-file small { color: var(--faint); }
     .chat-file.expired { color: var(--faint); }
     .chat-img { max-width: 220px; max-height: 160px; border-radius: 8px; display: block; cursor: zoom-in; }
-    #chat-toolbar {
+    .chat-toolbar {
+      position: relative;
       display: flex; align-items: center; gap: 2px; flex-wrap: wrap;
       padding: 5px 8px; border-top: 1px solid var(--card-border); background: var(--well);
     }
-    #chat-toolbar .tb-btn { padding: 3px 7px; min-width: 26px; }
-    #chat-input {
-      min-height: 44px; max-height: 180px; overflow-y: auto; outline: none;
+    .chat-toolbar .tb-btn { padding: 3px 7px; min-width: 26px; }
+    .chat-toolbar .tb-btn.on { color: var(--accent); background: var(--accent-soft); }
+    .chat-input {
+      min-height: 44px; max-height: 40%; overflow-y: auto; outline: none;
       padding: 9px 12px; font-size: 13.5px; line-height: 1.5;
-      color: var(--text); background: var(--field-bg); tab-size: 4;
+      color: var(--text); background: var(--field-bg); tab-size: 4; flex-shrink: 0;
     }
-    #chat-input:empty::before { content: attr(data-placeholder); color: var(--faint); pointer-events: none; }
-    #chat-input ul, #chat-input ol { padding-left: 20px; margin: 2px 0; }
-    #chat-input a { color: var(--accent); }
-    #chat-input pre { margin: 4px 0; }
-    #chat-panel.dragover #chat-input { outline: 2px dashed var(--accent); outline-offset: -4px; }
-    #chat-attach { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px; }
-    #chat-attach:not(:empty) { padding: 6px 10px 0; background: var(--field-bg); }
-    #chat-footer {
+    .chat-input:empty::before { content: attr(data-placeholder); color: var(--faint); pointer-events: none; }
+    .chat-input ul, .chat-input ol { padding-left: 20px; margin: 2px 0; }
+    .chat-input a { color: var(--accent); }
+    .chat-input pre { margin: 4px 0; }
+    .chat-win.dragover .chat-input { outline: 2px dashed var(--accent); outline-offset: -4px; }
+    .chat-attach { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 10px; }
+    .chat-attach:not(:empty) { padding: 6px 10px 0; background: var(--field-bg); }
+    .chat-footer {
       display: flex; align-items: center; gap: 8px; padding: 8px 10px;
       border-top: 1px solid var(--card-border); background: var(--well);
     }
-    #chat-footer .chat-hint { flex: 1; font-size: 11px; color: var(--faint); }
-    #chat-send {
+    .chat-footer .chat-hint { flex: 1; font-size: 11px; color: var(--faint); min-width: 0;
+                              white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chat-send {
       background: var(--accent-fill); color: var(--on-accent); border: none;
       border-radius: 8px; padding: 6px 14px; font-size: 13px; font-weight: 600;
       cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
     }
-    #chat-send svg { width: 14px; height: 14px; }
-    #chat-send:disabled { opacity: .5; cursor: default; }
+    .chat-send svg { width: 14px; height: 14px; }
+    .chat-send:disabled { opacity: .5; cursor: default; }
+    /* Selector de emojis (también lo usa la ventana del alumno, ui/chat.html) */
+    .emoji-pop {
+      position: absolute; left: 6px; bottom: calc(100% + 6px); z-index: 5;
+      width: 300px; max-width: calc(100% - 12px);
+      background: var(--card-bg); border: 1px solid var(--card-border);
+      border-radius: 10px; box-shadow: var(--shadow); padding: 6px;
+    }
+    .emoji-pop[hidden] { display: none; }
+    .emoji-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--card-border); padding-bottom: 4px; margin-bottom: 4px; }
+    .emoji-tabs button {
+      flex: 1; background: none; border: none; border-radius: 6px; padding: 3px 0;
+      font-size: 16px; cursor: pointer; opacity: .55;
+    }
+    .emoji-tabs button.on, .emoji-tabs button:hover { opacity: 1; background: var(--card-bg-2); }
+    .emoji-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 1px; max-height: 176px; overflow-y: auto; }
+    .emoji-grid button {
+      background: none; border: none; border-radius: 6px; font-size: 20px; line-height: 1;
+      padding: 5px 0; cursor: pointer;
+    }
+    .emoji-grid button:hover { background: var(--card-bg-2); }
+    /* Bordes para redimensionar (la ventana entera, desde cualquier lado). */
+    .chat-rz { position: absolute; z-index: 3; touch-action: none; }
+    .chat-rz.n, .chat-rz.s { left: 8px; right: 8px; height: 6px; cursor: ns-resize; }
+    .chat-rz.e, .chat-rz.w { top: 8px; bottom: 8px; width: 6px; cursor: ew-resize; }
+    .chat-rz.n { top: -1px; } .chat-rz.s { bottom: -1px; }
+    .chat-rz.e { right: -1px; } .chat-rz.w { left: -1px; }
+    .chat-rz.ne, .chat-rz.nw, .chat-rz.se, .chat-rz.sw { width: 12px; height: 12px; }
+    .chat-rz.ne { top: -1px; right: -1px; cursor: nesw-resize; }
+    .chat-rz.sw { bottom: -1px; left: -1px; cursor: nesw-resize; }
+    .chat-rz.nw { top: -1px; left: -1px; cursor: nwse-resize; }
+    .chat-rz.se { bottom: -1px; right: -1px; cursor: nwse-resize; }
+    .chat-rz.se::after {
+      content: ''; position: absolute; right: 3px; bottom: 3px; width: 7px; height: 7px;
+      border-right: 2px solid var(--border-strong); border-bottom: 2px solid var(--border-strong);
+      border-bottom-right-radius: 2px; opacity: .7;
+    }
+    /* Chats minimizados: pestañas abajo, centradas */
+    #chat-dock {
+      /* Centradas abajo: a la derecha las tapaban los avisos (toasts). */
+      position: fixed; left: 50%; transform: translateX(-50%); bottom: 0; z-index: 899;
+      display: flex; gap: 6px; flex-wrap: wrap-reverse; justify-content: center;
+      width: max-content; max-width: calc(100vw - 32px); pointer-events: none;
+    }
+    .chat-tab {
+      pointer-events: auto; display: inline-flex; align-items: center; gap: 7px;
+      max-width: 220px; padding: 7px 8px 7px 12px; cursor: pointer;
+      background: var(--card-bg); color: var(--text); font-size: 13px; font-weight: 500;
+      border: 1px solid var(--card-border); border-bottom: none;
+      border-radius: 10px 10px 0 0; box-shadow: var(--shadow-sm);
+    }
+    .chat-tab:hover { border-color: var(--border-strong); }
+    .chat-tab > svg { width: 15px; height: 15px; color: var(--accent); flex-shrink: 0; }
+    .chat-tab .nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chat-tab .n {
+      background: var(--accent-fill); color: var(--on-accent); border-radius: 10px;
+      padding: 0 6px; font-size: 11px; font-weight: 700;
+    }
+    .chat-tab .n:empty { display: none; }
+    .chat-tab .x { background: none; border: none; color: var(--muted); padding: 2px; border-radius: 5px; display: inline-flex; cursor: pointer; }
+    .chat-tab .x:hover { color: var(--text); background: var(--card-bg-2); }
+    .chat-tab .x svg { width: 13px; height: 13px; }
     .chat-badge {
       display: none; align-items: center; gap: 3px; flex-shrink: 0;
       background: var(--accent-fill); color: var(--on-accent);
@@ -4316,15 +4390,56 @@ async function _addFiles(fileList) {
 
 // Los listeners de adjuntos se registran en DOMContentLoaded (elementos definidos tras este script)
 
-// ── Chat con un alumno ────────────────────────────────────────────────────
-// Ventana flotante (no modal): se puede seguir usando el panel e incluso el
-// control remoto mientras se habla. Las conversaciones van por CLAVE del
-// alumno (el sid cambia al reconectar) y viven en el servidor (chat_history).
-// El texto del alumno llega ya escapado por el servidor.
-let _chatSid = null, _chatKey = null;
-let _chatFiles = [];            // [{name, type, size, data}] pendientes
+// ── Chat con los alumnos ──────────────────────────────────────────────────
+// Una ventana flotante por conversación (varias a la vez, no modales): se
+// arrastran por la cabecera, se redimensionan por cualquier borde y se
+// minimizan a pestañas (#chat-dock). Se puede seguir usando el panel e
+// incluso el control remoto mientras se habla. Las conversaciones van por
+// CLAVE del alumno (el sid cambia al reconectar) y viven en el servidor
+// (chat_history). El texto del alumno llega ya escapado por el servidor.
 const _chatHist = {};           // {clave: [mensaje]}
 const _chatUnread = {};         // {clave: nº de mensajes sin leer}
+const _chatWins = {};           // {clave: ventana}  (ventana = objeto de _crearVentanaChat)
+let _chatZ = 900;               // la ventana activa va encima
+let _chatActiva = null;
+
+// Emojis por categorías (los mismos que ui/comun.js en el alumno).
+const EMOJIS = [
+  ['😀', '😀 😃 😄 😁 😆 😅 😂 🤣 😊 😇 🙂 😉 😍 🥰 😘 😋 😜 🤪 🤓 😎 🥳 🤩 🤔 🤨 😐 😑 😶 🙄 😏 😴 😌 😮 😯 😲 😳 🥺 😢 😭 😤 😠 😡 🤯 😱 😨 😰 😥 🤗 🤫 🤭 😬 🙃 🫠 😵 🤒 🤕 🤧 😷 🥱'],
+  ['👍', '👍 👎 👌 ✌️ 🤞 🤟 🤘 👏 🙌 👐 🤲 🙏 ✍️ 💪 👀 👋 🤚 ✋ 🖐️ 👊 ✊ 🤛 🤜 ☝️ 👆 👇 👈 👉 🫶 🤝 💯 ✅ ❌ ❓ ❗ ⚠️ 🚫 ⛔ 🔥 ✨ ⭐ 🌟 💡 🎉 🎊 🏆 🥇 🎯'],
+  ['📚', '📚 📖 📝 ✏️ 🖊️ 📌 📎 📏 📐 🗂️ 📁 📄 📊 📈 🗓️ ⏰ ⏳ ⌛ 🔔 💻 🖥️ ⌨️ 🖱️ 🖨️ 💾 💿 🔌 🔋 📱 📷 🎧 🔍 🔒 🔓 🔑 🛠️ 🔧 🐞 🧪 🧮 🧠 🎓 🏫 🚀'],
+  ['❤️', '❤️ 🧡 💛 💚 💙 💜 🖤 🤍 💔 💖 💬 💭 🗨️ ➡️ ⬅️ ⬆️ ⬇️ 🔄 ➕ ➖ ✖️ ➗ 🟢 🟡 🔴 🔵 ⚪ ⚫ 🆗 🆕 🆘 ℹ️ ☕ 🍕 🍎 🌈 ☀️ 🌧️ ❄️ 🐱 🐶 🦊 🐼'],
+];
+
+function _selectorEmojis(pop, alElegir) {
+  // Rellena un .emoji-pop con pestañas de categorías y la rejilla.
+  pop.innerHTML = '<div class="emoji-tabs"></div><div class="emoji-grid"></div>';
+  const tabs = pop.querySelector('.emoji-tabs'), grid = pop.querySelector('.emoji-grid');
+  const mostrar = (i) => {
+    tabs.querySelectorAll('button').forEach((b, j) => b.classList.toggle('on', i === j));
+    grid.innerHTML = '';
+    EMOJIS[i][1].split(' ').forEach(e => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = e; b.title = e;
+      b.onmousedown = (ev) => ev.preventDefault();      // no robar el foco del editor
+      b.onclick = () => alElegir(e);
+      grid.appendChild(b);
+    });
+  };
+  EMOJIS.forEach(([icono], i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = icono;
+    b.onmousedown = (ev) => ev.preventDefault();
+    b.onclick = () => mostrar(i);
+    tabs.appendChild(b);
+  });
+  mostrar(0);
+}
+
+function _soloEmojis(html) {
+  const t = String(html || '').replace(/<[^>]+>/g, '').replace(/&nbsp;|\s/g, '');
+  return t.length > 0 && t.length <= 16 && /^(\p{Extended_Pictographic}|\p{Emoji_Component}|‍|️)+$/u.test(t);
+}
 
 function _sidDeClave(key) {
   return Object.keys(students).find(s => students[s].key === key) || null;
@@ -4333,52 +4448,33 @@ function _sidDeClave(key) {
 function abrirChat(sid) {
   const st = students[sid];
   if (!st) return;
-  _chatSid = sid; _chatKey = st.key;
-  _chatUnread[st.key] = 0;
-  _pintarBadgeChat(st.key);
-  document.getElementById('chat-name').textContent = st.name;
-  _estadoChat();
-  _pintarChat();
-  document.getElementById('chat-panel').classList.add('show');
+  let w = _chatWins[st.key];
+  if (!w) w = _chatWins[st.key] = _crearVentanaChat(st.key, sid);
+  w.sid = sid;
+  w.restaurar();
+  w.pintar();
   socket.emit('chat_open', { sid });
-  setTimeout(() => document.getElementById('chat-input').focus(), 50);
 }
 
-function cerrarChat() {
-  document.getElementById('chat-panel').classList.remove('show');
-  _chatSid = null; _chatKey = null;
-}
+// Compatibilidad: las funciones antiguas actúan sobre la ventana activa.
+function cerrarChat()   { _chatActiva?.cerrar(); }
+function terminarChat() { _chatActiva?.terminar(); }
 
-function terminarChat() {
-  if (_chatSid && students[_chatSid]) socket.emit('chat_end', { sid: _chatSid });
-  toast('💬 Conversación terminada', 'connect');
-  cerrarChat();
-}
-
-function limpiarChat() {
-  if (!_chatKey || !confirm('¿Borrar el historial de esta conversación?')) return;
-  socket.emit('chat_clear', { key: _chatKey, sid: _chatSid });
-}
-
-function _chatVisible() {
-  return document.getElementById('chat-panel').classList.contains('show');
-}
-
-function _estadoChat() {
-  const el = document.getElementById('chat-state');
-  const on = !!(_chatSid && students[_chatSid]);
-  el.textContent = on ? (students[_chatSid].ip || 'conectado') : 'desconectado — no recibirá los mensajes';
-  el.classList.toggle('off', !on);
-  document.getElementById('chat-send').disabled = !on;
+function _chatVisible(key) {
+  const w = _chatWins[key];
+  return !!(w && !w.min);
 }
 
 function _pintarBadgeChat(key) {
   const sid = _sidDeClave(key);
   const b = sid && document.getElementById(`chat-badge-${sid}`);
-  if (!b) return;
   const n = _chatUnread[key] || 0;
-  b.classList.toggle('show', n > 0);
-  b.querySelector('span').textContent = n > 9 ? '9+' : String(n);
+  if (b) {
+    b.classList.toggle('show', n > 0);
+    b.querySelector('span').textContent = n > 9 ? '9+' : String(n);
+  }
+  const w = _chatWins[key];
+  if (w?.tab) w.tab.querySelector('.n').textContent = n ? (n > 9 ? '9+' : String(n)) : '';
 }
 
 function _tamHumano(n) {
@@ -4388,17 +4484,17 @@ function _tamHumano(n) {
   return `${(n / 1048576).toFixed(1)} MB`;
 }
 
-function _nodoMensaje(m) {
+function _nodoMensaje(m, nombreAlumno) {
   const div = document.createElement('div');
   div.className = `chat-msg ${m.from === 'prof' ? 'prof' : 'alumno'}`;
-  const quien = m.from === 'prof' ? 'Tú' : (students[_chatSid]?.name || 'Alumno');
+  const quien = m.from === 'prof' ? 'Tú' : (nombreAlumno || 'Alumno');
   const meta = document.createElement('div');
   meta.className = 'chat-meta';
   meta.textContent = `${quien} · ${m.ts || ''}`;
   div.appendChild(meta);
   if (m.html) {
     const b = document.createElement('div');
-    b.className = 'chat-bubble';
+    b.className = 'chat-bubble' + (_soloEmojis(m.html) ? ' solo-emoji' : '');
     b.innerHTML = m.html;
     b.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; });
     b.querySelectorAll('pre').forEach(pre => {
@@ -4443,31 +4539,316 @@ function _nodoMensaje(m) {
   return div;
 }
 
-function _pintarChat() {
-  const cont = document.getElementById('chat-msgs');
-  cont.innerHTML = '';
-  const hist = _chatHist[_chatKey] || [];
-  if (!hist.length) {
-    cont.innerHTML = '<div class="chat-empty">Aún no hay mensajes.<br>El alumno verá una ventana de chat en su equipo.</div>';
-    return;
-  }
-  hist.forEach(m => cont.appendChild(_nodoMensaje(m)));
-  lucide.createIcons();
-  cont.scrollTop = cont.scrollHeight;
+function _limpiarHtmlChat(input) {
+  // Un <pre> pegado se manda como texto puro: Chrome mete <br> y
+  // tabulaciones envueltas; innerText los convierte en \n y \t.
+  input.querySelectorAll('pre').forEach(pre => {
+    const texto = pre.innerText.replace(/​/g, '').replace(/\n$/, '');
+    pre.innerHTML = `<code>${escHtml(texto)}</code>`;
+  });
+  let html = input.innerHTML.replace(/​/g, '').trim();
+  html = html.replace(/(<p><br><\/p>|<div><br><\/div>|<br>)+$/g, '').trim();
+  return html;
 }
 
-function _agregarAlChat(m) {
-  const cont = document.getElementById('chat-msgs');
-  cont.querySelector('.chat-empty')?.remove();
-  const cerca = cont.scrollHeight - cont.scrollTop - cont.clientHeight < 80;
-  cont.appendChild(_nodoMensaje(m));
+function _crearVentanaChat(key, sid) {
+  const el = document.getElementById('chat-tpl').content.firstElementChild.cloneNode(true);
+  const $ = (sel) => el.querySelector(sel);
+  const input = $('.chat-input'), msgs = $('.chat-msgs'), pop = $('.emoji-pop');
+  const w = { key, sid, el, min: false, files: [], tab: null, rango: null };
+  el.dataset.key = key;
+
+  // Posición: en cascada desde la esquina inferior derecha.
+  const n = Object.keys(_chatWins).length;
+  const ancho = Math.min(420, innerWidth - 16), alto = Math.min(560, innerHeight - 16);
+  el.style.width = ancho + 'px'; el.style.height = alto + 'px';
+  el.style.left = Math.max(8, innerWidth - ancho - 20 - (n % 6) * 32) + 'px';
+  el.style.top = Math.max(8, innerHeight - alto - 20 - (n % 6) * 32) + 'px';
+  document.body.appendChild(el);
   lucide.createIcons();
-  if (cerca || m.from === 'prof') cont.scrollTop = cont.scrollHeight;
+
+  const nombre = () => students[w.sid]?.name || students[_sidDeClave(key)]?.name || key;
+
+  w.estado = () => {
+    const on = !!(w.sid && students[w.sid]);
+    const st = $('.chat-state');
+    st.textContent = on ? (students[w.sid].ip || 'conectado') : 'desconectado — no recibirá los mensajes';
+    st.classList.toggle('off', !on);
+    $('.chat-send').disabled = !on;
+    $('.chat-name').textContent = nombre();
+    if (w.tab) w.tab.querySelector('.nombre').textContent = nombre();
+  };
+  w.activar = () => {
+    if (_chatActiva && _chatActiva !== w) _chatActiva.el.classList.remove('activa');
+    _chatActiva = w;
+    el.classList.add('activa');
+    el.style.zIndex = ++_chatZ;
+    _chatUnread[key] = 0;
+    _pintarBadgeChat(key);
+  };
+  w.pintar = () => {
+    w.estado();
+    msgs.innerHTML = '';
+    const hist = _chatHist[key] || [];
+    if (!hist.length) {
+      msgs.innerHTML = '<div class="chat-empty">Aún no hay mensajes.<br>El alumno verá una ventana de chat en su equipo.</div>';
+      return;
+    }
+    hist.forEach(m => msgs.appendChild(_nodoMensaje(m, nombre())));
+    lucide.createIcons();
+    msgs.scrollTop = msgs.scrollHeight;
+  };
+  w.agregar = (m) => {
+    msgs.querySelector('.chat-empty')?.remove();
+    const cerca = msgs.scrollHeight - msgs.scrollTop - msgs.clientHeight < 80;
+    msgs.appendChild(_nodoMensaje(m, nombre()));
+    lucide.createIcons();
+    if (cerca || m.from === 'prof') msgs.scrollTop = msgs.scrollHeight;
+  };
+  w.minimizar = () => {
+    w.min = true;
+    el.classList.add('min');
+    pop.hidden = true;
+    if (!w.tab) {
+      const t = w.tab = document.createElement('div');
+      t.className = 'chat-tab';
+      t.title = 'Abrir la conversación';
+      t.innerHTML = `<i data-lucide="message-circle"></i><span class="nombre"></span><span class="n"></span>
+        <button class="x" title="Cerrar"><i data-lucide="x"></i></button>`;
+      t.querySelector('.nombre').textContent = nombre();
+      t.onclick = () => w.restaurar();
+      t.querySelector('.x').onclick = (e) => { e.stopPropagation(); w.cerrar(); };
+      document.getElementById('chat-dock').appendChild(t);
+      lucide.createIcons();
+    }
+    _pintarBadgeChat(key);
+    if (_chatActiva === w) _chatActiva = null;
+  };
+  w.restaurar = () => {
+    w.min = false;
+    el.classList.remove('min');
+    w.tab?.remove(); w.tab = null;
+    _encajar();
+    w.activar();
+    setTimeout(() => input.focus(), 30);
+  };
+  w.cerrar = () => {
+    document.removeEventListener('selectionchange', _alSeleccionar);
+    w.tab?.remove();
+    el.remove();
+    delete _chatWins[key];
+    if (_chatActiva === w) _chatActiva = null;
+  };
+  w.terminar = () => {
+    if (w.sid && students[w.sid]) socket.emit('chat_end', { sid: w.sid });
+    toast(`💬 Conversación con ${nombre()} terminada`, 'connect');
+    w.cerrar();
+  };
+  w.limpiar = () => {
+    if (!confirm(`¿Borrar el historial de la conversación con ${nombre()}?`)) return;
+    socket.emit('chat_clear', { key, sid: w.sid });
+  };
+
+  // ── Mover y redimensionar ──
+  const _encajar = () => {
+    // Que la ventana no quede fuera de la pantalla (p. ej. al encoger el panel).
+    const r = el.getBoundingClientRect();
+    const x = Math.min(Math.max(0, r.left), Math.max(0, innerWidth - Math.min(r.width, innerWidth)));
+    const y = Math.min(Math.max(0, r.top), Math.max(0, innerHeight - 48));
+    el.style.left = x + 'px'; el.style.top = y + 'px';
+  };
+  w.encajar = _encajar;
+  const _arrastre = (e, alMover) => {
+    e.preventDefault();
+    const r = el.getBoundingClientRect();
+    const x0 = e.clientX, y0 = e.clientY;
+    el.classList.add('moviendo');
+    const mover = (ev) => alMover(ev.clientX - x0, ev.clientY - y0, r);
+    const fin = () => {
+      el.classList.remove('moviendo');
+      window.removeEventListener('pointermove', mover);
+      window.removeEventListener('pointerup', fin);
+      window.removeEventListener('pointercancel', fin);
+    };
+    window.addEventListener('pointermove', mover);
+    window.addEventListener('pointerup', fin);
+    window.addEventListener('pointercancel', fin);
+  };
+  $('.chat-head').addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    w.activar();
+    _arrastre(e, (dx, dy, r) => {
+      // La cabecera nunca sale de la pantalla (siempre se puede volver a coger).
+      el.style.left = Math.min(Math.max(r.left + dx, 48 - r.width), innerWidth - 48) + 'px';
+      el.style.top = Math.min(Math.max(r.top + dy, 0), innerHeight - 40) + 'px';
+    });
+  });
+  $('.chat-head').addEventListener('dblclick', (e) => { if (!e.target.closest('button')) w.minimizar(); });
+  el.querySelectorAll('.chat-rz').forEach(h => h.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    w.activar();
+    const lado = h.dataset.rz;
+    const MINW = 300, MINH = 300;
+    _arrastre(e, (dx, dy, r) => {
+      let { left, top, width, height } = r;
+      if (lado.includes('e')) width = Math.min(Math.max(MINW, r.width + dx), innerWidth - r.left);
+      if (lado.includes('s')) height = Math.min(Math.max(MINH, r.height + dy), innerHeight - r.top);
+      if (lado.includes('w')) {
+        width = Math.max(MINW, r.width - Math.max(dx, -r.left));
+        left = r.right - width;
+      }
+      if (lado.includes('n')) {
+        height = Math.max(MINH, r.height - Math.max(dy, -r.top));
+        top = r.bottom - height;
+      }
+      Object.assign(el.style, { left: left + 'px', top: top + 'px', width: width + 'px', height: height + 'px' });
+    });
+  }));
+  el.addEventListener('pointerdown', () => { if (_chatActiva !== w) w.activar(); }, true);
+
+  // ── Botones ──
+  el.querySelectorAll('[data-fmt]').forEach(b => {
+    b.onmousedown = (e) => e.preventDefault();
+    b.onclick = () => { input.focus(); document.execCommand(b.dataset.fmt, false, null); };
+  });
+  const acciones = {
+    limpiar: w.limpiar, terminar: w.terminar, minimizar: w.minimizar, cerrar: w.cerrar,
+    enviar: () => w.enviar(),
+    adjuntar: () => $('.chat-file-input').click(),
+    enlace: () => {
+      const sel = window.getSelection();
+      const rango = sel?.rangeCount && input.contains(sel.anchorNode) ? sel.getRangeAt(0).cloneRange() : null;
+      const url = prompt('Dirección del enlace (https://…):', 'https://');
+      if (!url || url === 'https://') return;
+      input.focus();
+      if (rango) { sel.removeAllRanges(); sel.addRange(rango); }
+      const texto = sel?.toString() || url;
+      document.execCommand('insertHTML', false, `<a href="${escHtml(url)}">${escHtml(texto)}</a>`);
+    },
+    emoji: () => {
+      if (!pop.hidden) { pop.hidden = true; $('[data-a="emoji"]').classList.remove('on'); return; }
+      if (!pop.firstChild) _selectorEmojis(pop, (emo) => {
+        input.focus();
+        const sel = window.getSelection();
+        if (w.rango && !input.contains(sel.anchorNode)) { sel.removeAllRanges(); sel.addRange(w.rango); }
+        document.execCommand('insertText', false, emo);
+      });
+      pop.hidden = false;
+      $('[data-a="emoji"]').classList.add('on');
+    },
+  };
+  el.querySelectorAll('[data-a]').forEach(b => {
+    if (b.dataset.a === 'emoji') b.onmousedown = (e) => e.preventDefault();
+    b.addEventListener('click', (e) => { e.stopPropagation(); acciones[b.dataset.a]?.(); });
+  });
+  // Recordar dónde estaba el cursor para insertar ahí el emoji.
+  const _alSeleccionar = () => {
+    const sel = window.getSelection();
+    if (sel?.rangeCount && input.contains(sel.anchorNode)) w.rango = sel.getRangeAt(0).cloneRange();
+  };
+  document.addEventListener('selectionchange', _alSeleccionar);
+  el.addEventListener('pointerdown', (e) => {
+    if (!pop.hidden && !e.target.closest('.emoji-pop, [data-a="emoji"]')) {
+      pop.hidden = true; $('[data-a="emoji"]').classList.remove('on');
+    }
+  });
+
+  // ── Adjuntos ──
+  w.anadir = async (fileList) => {
+    const MAX_TOTAL = 10 * 1024 * 1024;
+    let used = w.files.reduce((s, f) => s + f.size, 0);
+    for (const file of Array.from(fileList)) {
+      if (used + file.size > MAX_TOTAL) { toast(`⚠ Límite 10 MB superado, se omite: ${file.name}`, ''); continue; }
+      const data = await new Promise(resolve => {
+        const r = new FileReader();
+        r.onload = e => resolve(e.target.result.split(',')[1]);
+        r.readAsDataURL(file);
+      });
+      w.files.push({ name: file.name, type: file.type || 'application/octet-stream', size: file.size, data });
+      used += file.size;
+    }
+    w.pintarAdjuntos();
+  };
+  w.pintarAdjuntos = () => {
+    const at = $('.chat-attach');
+    at.innerHTML = '';
+    w.files.forEach((f, i) => {
+      const chip = document.createElement('span');
+      chip.className = 'attach-chip';
+      chip.innerHTML = `<i data-lucide="file"></i> ${escHtml(f.name)} <button class="attach-chip-remove" title="Quitar"><i data-lucide="x"></i></button>`;
+      chip.querySelector('button').onclick = () => { w.files.splice(i, 1); w.pintarAdjuntos(); };
+      at.appendChild(chip);
+    });
+    lucide.createIcons();
+  };
+  $('.chat-file-input').addEventListener('change', (e) => { w.anadir(e.target.files); e.target.value = ''; });
+  el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('dragover'); });
+  el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('dragover'); });
+  el.addEventListener('drop', (e) => {
+    e.preventDefault(); el.classList.remove('dragover');
+    if (e.dataTransfer?.files?.length) w.anadir(e.dataTransfer.files);
+  });
+
+  // ── Enviar ──
+  w.enviar = () => {
+    if (!w.sid || !students[w.sid]) { w.estado(); return; }
+    _protegerTabs(input);
+    const html = _limpiarHtmlChat(input);
+    const texto = input.innerText.replace(/​/g, '').trim();
+    if (!texto && !w.files.length && !/<img/i.test(html)) { input.focus(); return; }
+    socket.emit('chat_send', {
+      sid: w.sid, html: (texto || /<img/i.test(html)) ? html : '',
+      files: w.files.map(f => ({ name: f.name, type: f.type, size: f.size, data: f.data })),
+    });
+    input.innerHTML = '';
+    w.files = [];
+    w.pintarAdjuntos();
+    pop.hidden = true; $('[data-a="emoji"]').classList.remove('on');
+    input.focus();
+  };
+
+  // Las teclas del chat no son atajos del panel ni van al alumno controlado.
+  el.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Escape') {
+      if (!pop.hidden) { pop.hidden = true; $('[data-a="emoji"]').classList.remove('on'); }
+      else w.minimizar();
+    }
+  });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      if (e.ctrlKey || e.metaKey || !e.shiftKey) { e.preventDefault(); w.enviar(); }
+      return;
+    }
+    if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      const sel = window.getSelection();
+      const n = sel?.rangeCount ? sel.getRangeAt(0).startContainer : null;
+      const li = n && (n.nodeType === 1 ? n : n.parentElement)?.closest('li');
+      if (li && input.contains(li)) document.execCommand(e.shiftKey ? 'outdent' : 'indent', false, null);
+      else if (!e.shiftKey) document.execCommand('insertHTML', false, _TAB_SPAN);
+    }
+  });
+  input.addEventListener('paste', (e) => {
+    const cd = e.clipboardData;
+    if (cd?.files?.length) { e.preventDefault(); w.anadir(cd.files); return; }
+    const texto = cd?.getData('text/plain');
+    // Texto con tabulaciones (código): como texto plano, conservando sangrías.
+    if (texto && texto.includes('\t')) {
+      e.preventDefault();
+      const html = texto.replace(/\r\n?/g, '\n').split('\n')
+        .map(l => escHtml(l).split('\t').join(_TAB_SPAN)).join('<br>');
+      document.execCommand('insertHTML', false, html);
+    }
+  });
+  return w;
 }
+
+window.addEventListener('resize', () => Object.values(_chatWins).forEach(w => !w.min && w.encajar()));
 
 socket.on('chat_history', (data) => {
   _chatHist[data.key] = data.messages || [];
-  if (data.key === _chatKey) _pintarChat();
+  _chatWins[data.key]?.pintar();
 });
 
 socket.on('chat_message', (data) => {
@@ -4476,12 +4857,12 @@ socket.on('chat_message', (data) => {
   const hist = (_chatHist[key] ||= []);
   if (hist.some(m => m.id === data.msg.id)) return;
   hist.push(data.msg);
-  if (_chatVisible() && key === _chatKey) {
-    _agregarAlChat(data.msg);
-  } else if (data.msg.from === 'alumno') {
+  const w = _chatWins[key];
+  if (w) w.agregar(data.msg);
+  if (data.msg.from === 'alumno' && !(w && !w.min && _chatActiva === w && document.hasFocus())) {
     _chatUnread[key] = (_chatUnread[key] || 0) + 1;
     _pintarBadgeChat(key);
-    toast(`💬 ${data.name || students[data.sid]?.name || 'Un alumno'} te ha escrito`, 'connect');
+    if (!w || w.min) toast(`💬 ${data.name || students[data.sid]?.name || 'Un alumno'} te ha escrito`, 'connect');
   }
 });
 
@@ -4490,154 +4871,14 @@ socket.on('chat_error', (data) => toast(`⚠ Chat: ${data.error}`, 'disconnect')
 // Reconexión / desconexión del alumno con el chat abierto.
 socket.on('student_connected', (data) => {
   const key = data.key || data.name;
-  if (key === _chatKey) { _chatSid = data.sid; _estadoChat(); }
+  const w = _chatWins[key];
+  if (w) { w.sid = data.sid; w.estado(); }
   if (_chatUnread[key]) setTimeout(() => _pintarBadgeChat(key), 0);
 });
 socket.on('student_disconnected', (data) => {
-  if (data.sid === _chatSid) { _chatSid = null; _estadoChat(); }
+  Object.values(_chatWins).forEach(w => { if (w.sid === data.sid) { w.sid = null; w.estado(); } });
 });
-
-// ── Editor ──
-function chatFmt(cmd) {
-  document.getElementById('chat-input').focus();
-  document.execCommand(cmd, false, null);
-}
-
-function chatEnlace() {
-  const sel = window.getSelection();
-  const rango = sel?.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
-  const url = prompt('Dirección del enlace (https://…):', 'https://');
-  if (!url || url === 'https://') return;
-  const input = document.getElementById('chat-input');
-  input.focus();
-  if (rango) { sel.removeAllRanges(); sel.addRange(rango); }
-  const texto = sel?.toString() || url;
-  document.execCommand('insertHTML', false, `<a href="${escHtml(url)}">${escHtml(texto)}</a>`);
-}
-
-function _dentroDe(tag) {
-  const sel = window.getSelection();
-  const n = sel?.rangeCount ? sel.getRangeAt(0).startContainer : null;
-  const el = n && (n.nodeType === 1 ? n : n.parentElement);
-  const input = document.getElementById('chat-input');
-  const hit = el?.closest(tag);
-  return hit && input.contains(hit) ? hit : null;
-}
-
-function _limpiarHtmlChat(input) {
-  // Bloques de consola como texto puro: Chrome mete <br> y tabulaciones
-  // envueltas al editar dentro de un <pre>. innerText (elemento en el DOM)
-  // los convierte en \n y \t, que es lo que debe recibir el alumno.
-  input.querySelectorAll('pre').forEach(pre => {
-    const texto = pre.innerText.replace(/\u200b/g, '').replace(/\n$/, '');
-    pre.innerHTML = `<code>${escHtml(texto)}</code>`;
-  });
-  // Quitar los ZWSP de los <code> en línea y párrafos vacíos del final.
-  let html = input.innerHTML.replace(/​/g, '').trim();
-  html = html.replace(/(<p><br><\/p>|<div><br><\/div>|<br>)+$/g, '').trim();
-  return html;
-}
-
-function enviarChat() {
-  if (!_chatSid || !students[_chatSid]) { _estadoChat(); return; }
-  const input = document.getElementById('chat-input');
-  _protegerTabs(input);
-  const html = _limpiarHtmlChat(input);
-  const texto = input.innerText.replace(/​/g, '').trim();
-  if (!texto && !_chatFiles.length && !/<img/i.test(html)) { input.focus(); return; }
-  socket.emit('chat_send', {
-    sid: _chatSid, html: (texto || /<img/i.test(html)) ? html : '',
-    files: _chatFiles.map(f => ({ name: f.name, type: f.type, size: f.size, data: f.data })),
-  });
-  input.innerHTML = '';
-  _chatFiles = [];
-  _pintarAdjuntosChat();
-  input.focus();
-}
-
-async function _chatAddFiles(fileList) {
-  const MAX_TOTAL = 10 * 1024 * 1024;
-  let used = _chatFiles.reduce((s, f) => s + f.size, 0);
-  for (const file of Array.from(fileList)) {
-    if (used + file.size > MAX_TOTAL) { toast(`⚠ Límite 10 MB superado, se omite: ${file.name}`, ''); continue; }
-    const data = await new Promise(resolve => {
-      const r = new FileReader();
-      r.onload = e => resolve(e.target.result.split(',')[1]);
-      r.readAsDataURL(file);
-    });
-    _chatFiles.push({ name: file.name, type: file.type || 'application/octet-stream', size: file.size, data });
-    used += file.size;
-  }
-  _pintarAdjuntosChat();
-}
-
-function _pintarAdjuntosChat() {
-  const el = document.getElementById('chat-attach');
-  el.innerHTML = '';
-  _chatFiles.forEach((f, i) => {
-    const chip = document.createElement('span');
-    chip.className = 'attach-chip';
-    chip.innerHTML = `<i data-lucide="file"></i> ${escHtml(f.name)} <button class="attach-chip-remove" title="Quitar"><i data-lucide="x"></i></button>`;
-    chip.querySelector('button').onclick = () => { _chatFiles.splice(i, 1); _pintarAdjuntosChat(); };
-    el.appendChild(chip);
-  });
-  lucide.createIcons();
-}
-
-document.addEventListener('DOMContentLoaded', () => {
-  const panel = document.getElementById('chat-panel');
-  const input = document.getElementById('chat-input');
-  document.getElementById('chat-file-input').addEventListener('change', (e) => {
-    _chatAddFiles(e.target.files); e.target.value = '';
-  });
-  panel.addEventListener('dragover', (e) => { e.preventDefault(); panel.classList.add('dragover'); });
-  panel.addEventListener('dragleave', (e) => { if (!panel.contains(e.relatedTarget)) panel.classList.remove('dragover'); });
-  panel.addEventListener('drop', (e) => {
-    e.preventDefault(); panel.classList.remove('dragover');
-    if (e.dataTransfer?.files?.length) _chatAddFiles(e.dataTransfer.files);
-  });
-  // Las teclas del chat no son atajos del panel ni van al alumno controlado.
-  panel.addEventListener('keydown', (e) => {
-    e.stopPropagation();
-    if (e.key === 'Escape') { cerrarChat(); return; }
-  });
-  input.addEventListener('keydown', (e) => {
-    const enCodigo = _dentroDe('pre');
-    if (e.key === 'Enter') {
-      if (e.ctrlKey || e.metaKey) { e.preventDefault(); enviarChat(); return; }
-      if (enCodigo) {
-        // En consola, Enter es salto de línea DENTRO del bloque.
-        e.preventDefault();
-        document.execCommand('insertText', false, '\n');
-        return;
-      }
-      if (!e.shiftKey) { e.preventDefault(); enviarChat(); }
-      return;
-    }
-    if (e.key === 'Tab' && !e.ctrlKey && !e.altKey) {
-      e.preventDefault();
-      if (enCodigo) document.execCommand('insertText', false, '\t');
-      else if (_dentroDe('li')) document.execCommand(e.shiftKey ? 'outdent' : 'indent', false, null);
-      else if (!e.shiftKey) document.execCommand('insertHTML', false, _TAB_SPAN);
-      return;
-    }
-  });
-  input.addEventListener('paste', (e) => {
-    const cd = e.clipboardData;
-    if (cd?.files?.length) { e.preventDefault(); _chatAddFiles(cd.files); return; }
-    const texto = cd?.getData('text/plain');
-    if (!texto) return;
-    // En un bloque de código, o si el texto parece código (tabulaciones),
-    // pegar como texto plano: se conservan saltos y sangrías.
-    if (_dentroDe('pre')) { e.preventDefault(); document.execCommand('insertText', false, texto); return; }
-    if (texto.includes('\t')) {
-      e.preventDefault();
-      const html = texto.replace(/\r\n?/g, '\n').split('\n')
-        .map(l => escHtml(l).split('\t').join(_TAB_SPAN)).join('<br>');
-      document.execCommand('insertHTML', false, html);
-    }
-  });
-});
+socket.on('student_renamed', () => setTimeout(() => Object.values(_chatWins).forEach(w => w.estado()), 0));
 
 // ── Terminal remoto ───────────────────────────────────────────────────────
 let _termTarget = null;  // null = todos | string = sid individual | string[] = selección
@@ -4808,40 +5049,50 @@ function _actualizarPrompt(cwd) {
   </div>
 </div>
 
-<!-- ── Chat con un alumno (flotante: se puede seguir usando el panel) ── -->
-<div id="chat-panel" role="dialog" aria-label="Chat con el alumno">
-  <div id="chat-header">
-    <i data-lucide="message-circle" style="width:18px;height:18px;color:var(--accent)"></i>
+<!-- ── Chat con los alumnos: una ventana por conversación (plantilla) ── -->
+<div id="chat-dock" aria-label="Chats minimizados"></div>
+<template id="chat-tpl">
+<div class="chat-win" role="dialog" aria-label="Chat con el alumno">
+  <div class="chat-head" title="Arrastra para mover · doble clic para minimizar">
+    <i data-lucide="message-circle"></i>
     <div class="chat-title">
-      <div id="chat-name">—</div>
-      <div id="chat-state">conectado</div>
+      <div class="chat-name">—</div>
+      <div class="chat-state">conectado</div>
     </div>
-    <button onclick="limpiarChat()" title="Borrar el historial de esta conversación"><i data-lucide="trash-2"></i></button>
-    <button onclick="terminarChat()" title="Terminar: cierra la ventana de chat del alumno"><i data-lucide="log-out"></i></button>
-    <button onclick="cerrarChat()" title="Ocultar (la conversación sigue abierta en el alumno)"><i data-lucide="x"></i></button>
+    <button data-a="limpiar" title="Borrar el historial de esta conversación"><i data-lucide="trash-2"></i></button>
+    <button data-a="terminar" title="Terminar: cierra la ventana de chat del alumno"><i data-lucide="log-out"></i></button>
+    <button data-a="minimizar" title="Minimizar"><i data-lucide="minus"></i></button>
+    <button data-a="cerrar" title="Cerrar (la conversación sigue abierta en el alumno)"><i data-lucide="x"></i></button>
   </div>
-  <div id="chat-msgs"></div>
-  <div id="chat-toolbar">
-    <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatFmt('bold')" title="Negrita (Ctrl+B)"><i data-lucide="bold"></i></button>
-    <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatFmt('italic')" title="Cursiva (Ctrl+I)"><i data-lucide="italic"></i></button>
-    <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatFmt('underline')" title="Subrayado (Ctrl+U)"><i data-lucide="underline"></i></button>
-    <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatFmt('strikeThrough')" title="Tachado"><i data-lucide="strikethrough"></i></button>
+  <div class="chat-msgs"></div>
+  <div class="chat-toolbar">
+    <button class="tb-btn" data-fmt="bold" title="Negrita (Ctrl+B)"><i data-lucide="bold"></i></button>
+    <button class="tb-btn" data-fmt="italic" title="Cursiva (Ctrl+I)"><i data-lucide="italic"></i></button>
+    <button class="tb-btn" data-fmt="underline" title="Subrayado (Ctrl+U)"><i data-lucide="underline"></i></button>
+    <button class="tb-btn" data-fmt="strikeThrough" title="Tachado"><i data-lucide="strikethrough"></i></button>
     <span class="tb-sep"></span>
-    <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatFmt('insertUnorderedList')" title="Lista con viñetas"><i data-lucide="list"></i></button>
-    <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatFmt('insertOrderedList')" title="Lista numerada"><i data-lucide="list-ordered"></i></button>
-    <button class="tb-btn" onmousedown="event.preventDefault()" onclick="chatEnlace()" title="Insertar enlace"><i data-lucide="link"></i></button>
+    <button class="tb-btn" data-fmt="insertUnorderedList" title="Lista con viñetas"><i data-lucide="list"></i></button>
+    <button class="tb-btn" data-fmt="insertOrderedList" title="Lista numerada"><i data-lucide="list-ordered"></i></button>
+    <button class="tb-btn" data-a="enlace" title="Insertar enlace"><i data-lucide="link"></i></button>
     <span class="tb-sep"></span>
-    <button class="tb-btn" onclick="document.getElementById('chat-file-input').click()" title="Adjuntar archivos (o arrástralos aquí)"><i data-lucide="paperclip"></i></button>
-    <input type="file" id="chat-file-input" multiple style="display:none">
+    <button class="tb-btn" data-a="emoji" title="Emojis"><i data-lucide="smile"></i></button>
+    <button class="tb-btn" data-a="adjuntar" title="Adjuntar archivos (o arrástralos aquí)"><i data-lucide="paperclip"></i></button>
+    <input type="file" class="chat-file-input" multiple hidden>
+    <div class="emoji-pop" hidden></div>
   </div>
-  <div id="chat-attach"></div>
-  <div id="chat-input" contenteditable="true" spellcheck="true"
+  <div class="chat-attach"></div>
+  <div class="chat-input" contenteditable="true" spellcheck="true"
        data-placeholder="Escribe un mensaje…"></div>
-  <div id="chat-footer">
+  <div class="chat-footer">
     <span class="chat-hint">Enter envía · Mayús+Enter salto de línea</span>
-    <button id="chat-send" onclick="enviarChat()"><i data-lucide="send"></i> Enviar</button>
+    <button class="chat-send" data-a="enviar"><i data-lucide="send"></i> Enviar</button>
   </div>
+  <div class="chat-rz n" data-rz="n"></div><div class="chat-rz s" data-rz="s"></div>
+  <div class="chat-rz e" data-rz="e"></div><div class="chat-rz w" data-rz="w"></div>
+  <div class="chat-rz ne" data-rz="ne"></div><div class="chat-rz nw" data-rz="nw"></div>
+  <div class="chat-rz se" data-rz="se"></div><div class="chat-rz sw" data-rz="sw"></div>
 </div>
+</template>
 
 <!-- ── Modal Live View / Control remoto ── -->
 <div id="liveview-overlay" tabindex="0">
