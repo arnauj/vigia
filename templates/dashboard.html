@@ -3369,7 +3369,13 @@ async function _iniciarWebRTC(sid, mode) {
   if (typeof RTCPeerConnection === 'undefined' || students[sid]?.webrtc === false) return;
   _cerrarPeer();
   const session = _liveviewSession;
-  const pc = new RTCPeerConnection({ iceServers: _STUN, bundlePolicy: 'max-bundle' });
+  let pc;
+  try {
+    pc = new RTCPeerConnection({ iceServers: _STUN, bundlePolicy: 'max-bundle' });
+  } catch (e) {
+    _fallbackJPEG(e.message);
+    return;
+  }
   _pc = pc;
   const current = () => _pc === pc && _liveviewSid === sid && _liveviewSession === session;
   try {
@@ -3385,8 +3391,8 @@ async function _iniciarWebRTC(sid, mode) {
       const vid = document.getElementById('liveview-video');
       vid.srcObject = ev.streams[0] || new MediaStream([ev.track]);
       try {
-        if ('jitterBufferTarget' in ev.receiver) ev.receiver.jitterBufferTarget = mode === 'control' ? 0 : 30;
-        if ('playoutDelayHint' in ev.receiver) ev.receiver.playoutDelayHint = mode === 'control' ? 0 : 0.03;
+        if ('jitterBufferTarget' in ev.receiver) ev.receiver.jitterBufferTarget = 0;
+        if ('playoutDelayHint' in ev.receiver) ev.receiver.playoutDelayHint = 0;
       } catch (e) { /* API opcional del navegador */ }
       const activarVideo = () => {
         if (!current() || _webrtcActivo) return;
@@ -3399,25 +3405,30 @@ async function _iniciarWebRTC(sid, mode) {
         document.getElementById('liveview-transport').style.color = 'var(--green)';
         socket.emit('view_transport', { sid, session, transport: 'webrtc' });
         _liveFps = 0; _liveFpsTs = performance.now();
-        if ('requestVideoFrameCallback' in vid) {
+        let previousTime = vid.currentTime, lastProgress = performance.now();
+        const hasFrames = typeof vid.requestVideoFrameCallback === 'function';
+        if (hasFrames) {
           const frame = () => {
             if (!current() || !_webrtcActivo) return;
+            lastProgress = performance.now();
             _countLiveFrame();
             _videoFrameCallback = vid.requestVideoFrameCallback(frame);
           };
           _videoFrameCallback = vid.requestVideoFrameCallback(frame);
         }
-        let previousTime = vid.currentTime, lastProgress = performance.now();
         pc._watchdog = setInterval(() => {
           if (!current() || document.hidden) { lastProgress = performance.now(); return; }
-          if (vid.currentTime !== previousTime) {
+          if (!hasFrames && vid.currentTime !== previousTime) {
             previousTime = vid.currentTime; lastProgress = performance.now();
-          } else if (performance.now() - lastProgress > 5000) {
+          } else if (performance.now() - lastProgress > 3500) {
             _fallbackJPEG('vídeo detenido');
           }
         }, 1000);
       };
-      vid.onplaying = activarVideo;
+      // playing puede dispararse sin haber presentado aún la primera imagen.
+      if (typeof vid.requestVideoFrameCallback === 'function')
+        _videoFrameCallback = vid.requestVideoFrameCallback(activarVideo);
+      else vid.onplaying = activarVideo;
       vid.play().catch(() => {});
     };
     pc.onicecandidate = ev => {
@@ -3574,6 +3585,7 @@ const _botonesPulsados = new Set();
 let _ultimaPos = null;
 
 function _enviarInput(payload, fiable = false) {
+  payload.session = _liveviewSession;
   payload.q = ++_inputSeq;
   if (payload.type === 'mousemove' && _botonesPulsados.size) fiable = true;
   const tipo = payload.type;

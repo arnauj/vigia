@@ -1,6 +1,6 @@
 """Versión compartida por el paquete, el servidor y el lanzador."""
 
-VERSION = '1.2.4'
+VERSION = '1.2.5'
 
 if __name__ == '__main__':
     print(VERSION)

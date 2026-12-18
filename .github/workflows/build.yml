@@ -17,12 +17,13 @@ jobs:
           python-version: '3.12'
       - name: Instalar dependencias
         run: |
-          pip install flask flask-socketio eventlet
+          pip install flask flask-socketio simple-websocket
           pip install python-socketio[client] websocket-client mss Pillow pynput
       - name: Ejecutar tests
         run: |
           python test_platform_utils.py -v
           python test_remote_control.py -v
+          python test_streaming.py -v
 
   test-windows:
     runs-on: windows-latest
@@ -33,7 +34,7 @@ jobs:
           python-version: '3.12'
       - name: Instalar dependencias
         run: |
-          pip install flask flask-socketio eventlet
+          pip install flask flask-socketio simple-websocket
           pip install python-socketio[client] websocket-client mss Pillow pynput
       - name: Ejecutar tests
         run: |
@@ -52,7 +53,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y dpkg-dev debhelper
-          pip install flask flask-socketio eventlet
+          pip install flask flask-socketio simple-websocket
           pip install python-socketio[client] websocket-client mss Pillow
       - name: Generar paquetes .deb
         run: bash build_debs.sh
@@ -73,21 +74,45 @@ jobs:
           python-version: '3.12'
       - name: Instalar dependencias
         run: pip install -r requirements_windows.txt pyinstaller
-      - name: Generar icono .ico
-        run: python -c "from PIL import Image; img = Image.open('img/logo2.png'); img.save('img/logo2.ico', format='ICO', sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])"
-      - name: Build servidor
+      - name: Empaquetar servidor, lanzador y cliente
+        shell: cmd
+        run: build_windows.bat
+      - name: Probar servidor y captura del cliente empaquetados
+        run: python test_windows_build.py
+      - name: Crear instaladores con Inno Setup
         run: |
-          python -m PyInstaller --noconfirm --onedir --name vigia-servidor --icon img\logo2.ico --add-data "templates;templates" --add-data "img;img" --add-data "platform_utils.py;." --hidden-import eventlet --hidden-import eventlet.hubs.epolls --hidden-import eventlet.hubs.kqueue --hidden-import eventlet.hubs.selects --hidden-import dns --hidden-import dns.resolver --distpath dist\windows server.py
-      - name: Build cliente
-        run: |
-          python -m PyInstaller --noconfirm --onedir --name vigia-cliente --icon img\logo2.ico --add-data "img;img" --add-data "platform_utils.py;." --hidden-import pynput --hidden-import pynput.mouse._win32 --hidden-import pynput.keyboard._win32 --distpath dist\windows client.py
-      - name: Copiar archivos extra
-        run: |
-          copy vigia-launcher.py dist\windows\vigia-servidor\
-          copy platform_utils.py dist\windows\vigia-servidor\
-          copy platform_utils.py dist\windows\vigia-cliente\
-      - name: Upload .exe artifacts
-        uses: actions/upload-artifact@v4
+          $version = python vigia_version.py
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          foreach ($role in "server", "client") {
+            & $iscc "/DVigiaVersion=$version" "vigia-$role.iss"
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+      - uses: actions/upload-artifact@v4
         with:
           name: vigia-windows-executables
           path: dist/windows/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vigia-windows-installers
+          path: dist/installers/*.exe
+          if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master' && contains(github.event.head_commit.message, '[release]')
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: vigia-windows-installers
+          path: installers
+      - name: Publicar los cuatro paquetes de la versión comprobada
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 vigia_version.py)
+          gh release create "v$version" --target "$GITHUB_SHA" --title "VIGIA $version" \
+            --generate-notes installers/*.exe dist/vigia-{client,server}_"${version}"_*.deb

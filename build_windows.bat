@@ -27,7 +27,8 @@ if errorlevel 1 (
 
 REM -- Verificar/instalar dependencias --
 echo [*] Instalando dependencias...
-pip install -r requirements_windows.txt
+python -m pip install -r requirements_windows.txt
+if errorlevel 1 exit /b 1
 
 REM -- Crear directorio de salida --
 if not exist dist\windows mkdir dist\windows
@@ -57,7 +58,7 @@ python -m PyInstaller ^
     --add-data "templates;templates" ^
     --add-data "img;img" ^
     --add-data "platform_utils.py;." ^
-    --collect-all eventlet ^
+    --collect-all simple_websocket ^
     --collect-all dns ^
     --collect-all engineio ^
     --collect-all socketio ^
@@ -106,6 +107,8 @@ python -m PyInstaller ^
     %ICON_PARAM% ^
     --add-data "img;img" ^
     --add-data "platform_utils.py;." ^
+    --collect-all engineio ^
+    --collect-all socketio ^
     --collect-all pynput ^
     --collect-all aiortc ^
     --collect-all aioice ^

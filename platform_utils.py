@@ -230,6 +230,8 @@ def set_clickthrough(window_id):
     window_id: int — en Linux es el XID, en Windows es el HWND.
     Retorna True si tuvo éxito.
     """
+    if not window_id:
+        return False
     if IS_WINDOWS:
         return _set_clickthrough_win32(window_id)
     return _set_clickthrough_x11(window_id)

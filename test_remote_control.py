@@ -260,7 +260,7 @@ class TestInputQueue(unittest.TestCase):
     def test_encola_mousemove(self):
         """on_do_input debe llamar put_nowait en la cola para mousemove."""
         encolados = []
-        client._last_mouse_time = 0.0  # reset throttle so the event is not dropped
+
 
         def _fake_put_nowait(item):
             encolados.append(item)
@@ -268,7 +268,8 @@ class TestInputQueue(unittest.TestCase):
         with patch.object(client._input_q, 'put_nowait', side_effect=_fake_put_nowait):
             client.on_do_input({'type': 'mousemove', 'x': 10, 'y': 20})
 
-        self.assertTrue(len(encolados) > 0, "mousemove debe intentar encolar en _input_q")
+            client.on_do_input({'type': 'mousemove', 'x': 11, 'y': 20})
+        self.assertEqual([ev['x'] for ev in encolados], [10, 11])
         self.assertEqual(encolados[0]['type'], 'mousemove')
 
     def test_cola_mousemove_llena_no_bloquea(self):
@@ -896,7 +897,7 @@ class TestMensajeTabulaciones(unittest.TestCase):
         with patch.object(client, '_procesar_input', side_effect=hechos.append):
             client._input_ultimo_q = -1
             for ev in ({'type': 'mousedown', 'q': 5}, {'type': 'mousemove', 'q': 4},
-                       {'type': 'mousemove', 'q': 6}):
+                       {'type': 'mousemove', 'q': 6}, {'type': 'mousemove', 'q': 3}):
                 client._input_q.put(ev)
             import threading as _th
             _th.Thread(target=client._input_worker, daemon=True).start()

@@ -134,6 +134,11 @@ class _Ayudante:
                     self._proc.wait(timeout=2)
                 except Exception:
                     pass
+                for pipe in (self._proc.stdin, self._proc.stdout):
+                    try:
+                        pipe.close()
+                    except OSError:
+                        pass
             self._proc = None
 
     def pedir(self, orden, timeout):
@@ -141,6 +146,7 @@ class _Ayudante:
         with self._lock:
             for _ in range(2):          # un reintento si el auxiliar había muerto
                 if self._proc is None or self._proc.poll() is not None:
+                    self.parar()
                     self._proc = subprocess.Popen(
                         [sys.executable, os.path.abspath(__file__), '--servir'],
                         stdin=subprocess.PIPE, stdout=subprocess.PIPE,

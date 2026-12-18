@@ -343,6 +343,12 @@ class TestServerStreaming(unittest.TestCase):
         self.assertEqual(self.student.get_received(), [])
         self.assertIn(self.sid, self.server.viewers)
 
+    def test_reopened_control_rejects_late_click(self):
+        self.start('new')
+        for session in ('old', 'new'):
+            self.teacher.emit('remote_input', {'sid': self.sid, 'session': session, 'type': 'mousedown'})
+        self.assertEqual([e['session'] for e in self.events(self.student, 'do_input')], ['new'])
+
     def test_view_only_does_not_forward_remote_input(self):
         self.teacher.emit('start_view', {'sid': self.sid, 'mode': 'view'})
         self.student.get_received()

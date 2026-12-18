@@ -14,7 +14,10 @@
 
 [Setup]
 AppName=VIGIA Client
-AppVersion=1.2.1
+#ifndef VigiaVersion
+  #define VigiaVersion "1.2.5"
+#endif
+AppVersion={#VigiaVersion}
 AppPublisher=VIGIA
 DefaultDirName={autopf}\VIGIA Client
 DefaultGroupName=VIGIA

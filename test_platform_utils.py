@@ -177,6 +177,7 @@ class TestShutdownSystem(unittest.TestCase):
     @patch('platform_utils.IS_WINDOWS', True)
     @patch('platform_utils.IS_LINUX', False)
     @patch('subprocess.run')
+    @patch('subprocess.CREATE_NO_WINDOW', 0x08000000, create=True)
     def test_windows_calls_shutdown(self, mock_run):
         mock_run.return_value = MagicMock(returncode=0)
         platform_utils.shutdown_system()

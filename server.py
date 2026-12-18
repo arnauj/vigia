@@ -37,7 +37,7 @@ from streaming import PRESETS, normalize_config
 #          re-lanzar con pythonw.exe mediante un .vbs para cero destello.
 # Paso 3: Redirigir stdout/stderr a log (son None sin consola).
 # ---------------------------------------------------------------------------
-if sys.platform == 'win32':
+if sys.platform == 'win32' and __name__ == '__main__':
     import ctypes as _ct
     # Paso 1: OCULTAR la ventana de consola inmediatamente (antes de cualquier otra cosa).
     # GetConsoleWindow + ShowWindow(SW_HIDE) cierra visualmente la ventana al instante,
@@ -1680,7 +1680,8 @@ def on_screen_info(data):
 def on_remote_input(data):
     student_sid = data.get('sid')
     v_data = viewers.get(student_sid)
-    if v_data and v_data['prof_sid'] == request.sid and v_data['mode'] == 'control':
+    if (v_data and v_data['prof_sid'] == request.sid and v_data['mode'] == 'control'
+            and data.get('session', v_data.get('session')) == v_data.get('session')):
         socketio.emit('do_input', data, to=student_sid)
 
 

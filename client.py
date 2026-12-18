@@ -18,7 +18,7 @@ import json
 #          re-lanzar con pythonw.exe mediante un .vbs para cero destello.
 # Paso 3: Redirigir stdout/stderr a log (son None sin consola).
 # ---------------------------------------------------------------------------
-if sys.platform == 'win32':
+if sys.platform == 'win32' and __name__ == '__main__':
     import ctypes as _ct
     # Paso 1: OCULTAR la ventana de consola inmediatamente (antes de cualquier otra cosa).
     # GetConsoleWindow + ShowWindow(SW_HIDE) cierra visualmente la ventana al instante,
@@ -772,16 +772,35 @@ _BTN_MAP_YDO = {'left': 0x00, 'right': 0x01, 'middle': 0x02}
 #   - Race conditions en pynput (controladores Xlib no thread-safe entre hilos)
 #   - Movimientos de ratón estancados por HOL blocking en el DataChannel
 _input_q: queue.Queue = queue.Queue(maxsize=400)
+_INPUT_RESET = {}  # marcador interno, comprobado por identidad
+
+
+def _reset_input():
+    # Descartar trabajo atrasado antes de liberar botones en el propio worker.
+    while True:
+        try:
+            _input_q.get_nowait()
+        except queue.Empty:
+            break
+    _input_q.put_nowait(_INPUT_RESET)
+
 _input_ultimo_q = -1   # secuencia (q) del último evento ejecutado; ver _input_worker
 
 def _input_worker():
     """Hilo dedicado: ejecuta eventos de entrada uno a uno, en orden."""
     pendiente = None
+    pulsados = set()
     while True:
         data = pendiente if pendiente is not None else _input_q.get()
         pendiente = None
         try:
             tipo = data.get('type')
+            if data is _INPUT_RESET:
+                # Una desconexión a mitad de un arrastre pierde el mouseup.
+                for button in pulsados:
+                    _procesar_input({'type': 'mouseup', 'button': button})
+                pulsados.clear()
+                continue
             # Coalescing de mousemove: si hay más moves en cola, descartar los
             # viejos y ejecutar solo el más reciente.
             if tipo == 'mousemove':
@@ -790,8 +809,11 @@ def _input_worker():
                         nxt = _input_q.get_nowait()
                     except queue.Empty:
                         break
-                    if nxt.get('type') == 'mousemove':
-                        data = nxt          # descartar move viejo, usar el más reciente
+                    if nxt.get('type') == 'mousemove' and nxt.get('session') == data.get('session'):
+                        # El canal de ratón puede entregar 12, 14, 13.
+                        if (not isinstance(nxt.get('q'), int) or not isinstance(data.get('q'), int)
+                                or nxt['q'] > data['q']):
+                            data = nxt
                     else:
                         pendiente = nxt     # se procesará en la vuelta siguiente
                         break
@@ -805,7 +827,8 @@ def _input_worker():
                         nxt = _input_q.get_nowait()
                     except queue.Empty:
                         break
-                    if nxt.get('type') == 'type':
+                    if nxt.get('type') == 'type' and nxt.get('session') == data.get('session'):
+                        data = nxt
                         chars.append(nxt.get('char', ''))
                     else:
                         pendiente = nxt
@@ -815,6 +838,8 @@ def _input_worker():
             # El ratón viaja por un canal SIN orden y clics/teclas por otro
             # ordenado: un movimiento más viejo que el último evento ejecutado
             # movería el cursor hacia atrás (p. ej. con el botón ya pulsado).
+            if 'session' in data and data['session'] != _view_options.get('session'):
+                continue
             global _input_ultimo_q
             q = data.get('q')
             if isinstance(q, int):
@@ -823,6 +848,10 @@ def _input_worker():
                 if q > _input_ultimo_q:
                     _input_ultimo_q = q
             _procesar_input(data)
+            if tipo == 'mousedown':
+                pulsados.add(data.get('button', 'left'))
+            elif tipo == 'mouseup':
+                pulsados.discard(data.get('button', 'left'))
         except Exception:
             pass
 
@@ -1148,7 +1177,8 @@ if WEBRTC_OK:
             out_w, out_h = self._out_size(frame.width, frame.height)
             try:
                 return frame.reformat(out_w, out_h, 'yuv420p',
-                                      interpolation='FAST_BILINEAR')
+                                      interpolation=('BICUBIC' if _stream_cfg['live_quality'] >= 90
+                                                     and out_w < frame.width else 'FAST_BILINEAR'))
             except (TypeError, ValueError):
                 return frame.reformat(out_w, out_h, 'yuv420p')
 
@@ -1276,7 +1306,9 @@ def bucle_capturas():
                 size = fit_size(img.width, img.height, _stream_cfg['live_width'])
                 live = img.resize(size, Image.BILINEAR) if img.size != size else img
                 buf = io.BytesIO()
-                live.save(buf, format='JPEG', quality=_LIVE_QUALITY)
+                # 4:4:4 conserva los bordes de texto de color en alta calidad.
+                live.save(buf, format='JPEG', quality=_LIVE_QUALITY,
+                          subsampling=0 if _LIVE_QUALITY >= 90 else 2)
                 payload = {
                     'image': buf.getvalue() if options.get('binary_frames') else _b64(buf.getvalue()),
                     'orig_w': orig_w, 'orig_h': orig_h,
@@ -1613,10 +1645,15 @@ def _procesar_input(data):
 
     if tipo == 'mouseup':
         if _mouse_ctrl and _PBtn:
-            try: _mouse_ctrl.position = (x, y); _mouse_ctrl.release(_btn_map_pyn.get(button, _PBtn.left)); return
+            try:
+                if 'x' in data or 'nx' in data:
+                    _mouse_ctrl.position = (x, y)
+                _mouse_ctrl.release(_btn_map_pyn.get(button, _PBtn.left))
+                return
             except Exception as e: print(f"  [!] pynput mouseup: {e}")
         if _XDO_CMD:
-            _xdo_sync('mousemove', x, y)
+            if 'x' in data or 'nx' in data:
+                _xdo_sync('mousemove', x, y)
             _xdo_sync('mouseup', _BTN_MAP_XDO.get(button, 1))
         return
 
@@ -1673,13 +1710,11 @@ def _procesar_input(data):
             except Exception as e: print(f"  [!] pynput keyup: {e}")
 
 
-_last_mouse_time = 0.0
-_MOUSE_THROTTLE  = 0.01   # 100 Hz maximum for mousemove events
-
 @sio.on('do_input')
 def on_do_input(data):
     """Encola el evento; el hilo vigia-input lo ejecuta en orden estricto."""
-    global _last_mouse_time
+    if 'session' in data and data['session'] != _view_options.get('session'):
+        return
     tipo = data.get('type', '')
     if tipo.startswith('overlay_'):
         # El overlay usa subproceso GTK independiente de TK_OK
@@ -1695,11 +1730,8 @@ def on_do_input(data):
     if not INPUT_OK:
         return
     if tipo == 'mousemove':
-        # Throttle to 100 Hz max; excess events dropped before reaching the queue
-        now = time.monotonic()
-        if now - _last_mouse_time < _MOUSE_THROTTLE:
-            return
-        _last_mouse_time = now
+        # El panel ya limita a 100 Hz. El worker agrupa ráfagas sin perder
+        # la posición final cuando llegan dos paquetes juntos.
         try: _input_q.put_nowait(data)
         except queue.Full: pass
     else:
@@ -1729,6 +1761,7 @@ def on_viewer_start(data):
     if WEBRTC_OK and _webrtc_pc is not None:
         _wrtc(_cerrar_webrtc(_webrtc_pc))
     _view_options = dict(data)
+    _reset_input()
     _frame_window.reset()
     _webrtc_activo = False
     _en_observacion = True
@@ -1765,6 +1798,7 @@ def on_viewer_stop(_data):
     _en_observacion = False
     _webrtc_activo = False
     _view_options = {}
+    _reset_input()
     _frame_window.reset()
     _capture_wake.set()
     print(f"[*] Fin de observación.")
@@ -1979,7 +2013,8 @@ if WEBRTC_OK:
             # Acepta ambos canales: vigia-mouse (ratón, UDP-like) y vigia-input (teclado, fiable)
             @channel.on("message")
             def on_msg(msg):
-                if pc is not _webrtc_pc or _view_options.get('mode') != 'control':
+                if (pc is not _webrtc_pc or session != _view_options.get('session')
+                        or _view_options.get('mode') != 'control'):
                     return
                 try: on_do_input(json.loads(msg))
                 except Exception: pass
@@ -3338,13 +3373,14 @@ if __name__ == '__main__':
     if WEBRTC_OK:
         threading.Thread(target=_asyncio_runner, name='WebRTC-Loop', daemon=True).start()
         time.sleep(0.1)   # Dar tiempo al loop a arrancar
+    port = int(sys.argv[2]) if len(sys.argv) > 2 else 5000
     def _conectar(ip):
         while True:
             try:
-                sio.connect(f"http://{ip}:5000", transports=['polling', 'websocket'])
+                sio.connect(f"http://{ip}:{port}", transports=['polling', 'websocket'])
                 return
             except Exception as e:
-                print(f"[VIGIA] Sin conexión con {ip}:5000, reintentando en 5 s… ({e})")
+                print(f"[VIGIA] Sin conexión con {ip}:{port}, reintentando en 5 s… ({e})")
                 time.sleep(5)
     threading.Thread(target=lambda: _conectar(ip), daemon=True).start()
     threading.Thread(target=bucle_capturas, daemon=True).start()
