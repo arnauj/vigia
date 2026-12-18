@@ -586,6 +586,7 @@ def on_register(data):
         # 'vstream': el alumno sabe descodificar el vídeo del profesor (PyAV).
         # El panel solo usa esa vía si TODOS los destinatarios pueden.
         'vstream': bool(caps.get('vstream')),
+        'clipboard': bool(caps.get('clipboard')),
         'webrtc': caps.get('webrtc'),  # None: cliente anterior, intentar negociar
     }
     print(f"[+] Registrado: {name}  ({client_ip})")
@@ -599,6 +600,7 @@ def on_register(data):
         'sid': request.sid, 'name': name, 'key': key, 'ip': client_ip,
         'connected_at': now, 'vstream': students[request.sid]['vstream'],
         'webrtc': students[request.sid]['webrtc'],
+        'clipboard': students[request.sid]['clipboard'],
     }, to='professors')
     # Alumno que llega con la clase ya empezada: se le manda la configuración
     # del vídeo; el siguiente fotograma clave (≤2 s) le compone la imagen.
@@ -629,6 +631,7 @@ def on_request_students(_data=None):
             'image': data['screenshot'], 'locked': data.get('locked', False),
             'vstream': data.get('vstream', False),
             'webrtc': data.get('webrtc'),
+            'clipboard': data.get('clipboard', False),
         })
     emit('full_student_list', payload)
 
@@ -1511,10 +1514,10 @@ _pointers = {}
 _jpeg_shares = {}
 
 
-def _send_pointer(state, point):
+def _send_pointer(state, point, click=False):
     for sid in (state['sids'] or list(students)):
         if sid in students:
-            socketio.emit('teacher_pointer', {'point': point}, to=sid)
+            socketio.emit('teacher_pointer', {'point': point, 'click': click}, to=sid)
 
 
 def _stop_pointer(sid):
@@ -1541,7 +1544,11 @@ def _desktop_pointer_loop(sid, state, capture):
             area = monitors[0]
         if not wayland:
             cursor = platform_utils.desktop_pointer()
+        else:
+            # KWin proporciona la posición, pero no el estado de los botones.
+            socketio.emit('pointer_position_only', {}, to=sid)
         last, sent = None, 0
+        pressed = False
         while _pointers.get(sid) is state:
             if capture:
                 if not capture['running']:
@@ -1549,20 +1556,26 @@ def _desktop_pointer_loop(sid, state, capture):
                 area = capture.get('area')
             if not area:
                 return
+            click = False
             if wayland:
                 pos = (kwin_info.consultar(max_age=0.03, timeout=1) or {}).get('cursor')
                 if not pos:
                     return
             else:
                 pos = next(cursor)
+                click = pos[2] and not pressed
+                pressed = pos[2]
             x = (pos[0] - area['left']) / area['width']
             y = (pos[1] - area['top']) / area['height']
             point = [x, y] if 0 <= x < 1 and 0 <= y < 1 else None
             now = time.monotonic()
-            if _pointers.get(sid) is state and (point != last or now - sent >= 1):
-                _send_pointer(state, point)
+            # Detectar pulsaciones cortas sin aumentar la tasa de envío de posiciones.
+            click = click and point is not None
+            changed = point != last and now - sent >= 0.03
+            if _pointers.get(sid) is state and (click or changed or now - sent >= 1):
+                _send_pointer(state, point, click)
                 last, sent = point, now
-            socketio.sleep(0.05 if wayland else 0.033)
+            socketio.sleep(0.05 if wayland else 0.008)
     except Exception as exc:
         print(f'[VIGIA] Puntero de escritorio no disponible: {exc}')
     finally:
@@ -1608,7 +1621,7 @@ def on_pointer_move(data):
     point = data.get('point')
     if point is None or (isinstance(point, list) and len(point) == 2 and
                          all(isinstance(v, (int, float)) and 0 <= v <= 1 for v in point)):
-        _send_pointer(state, point)
+        _send_pointer(state, point, point is not None and data.get('click') is True)
 
 
 @socketio.on('start_teacher_capture')
@@ -1846,15 +1859,22 @@ def on_remote_input(data):
 def on_get_clipboard(data):
     student_sid = data.get('sid')
     v_data = viewers.get(student_sid)
-    if v_data and v_data['prof_sid'] == request.sid and v_data['mode'] == 'control':
-        socketio.emit('get_clipboard', {}, to=student_sid)
+    if (v_data and v_data['prof_sid'] == request.sid and v_data['mode'] == 'control'
+            and data.get('session', v_data.get('session')) == v_data.get('session')):
+        socketio.emit('get_clipboard', {'session': v_data.get('session'), 'id': data.get('id')},
+                      to=student_sid)
 
 
 @socketio.on('clipboard_data')
 def on_clipboard_data(data):
-    v_data = viewers.get(request.sid)
-    if v_data:
-        socketio.emit('clipboard_data', {'text': data.get('text', '')}, to=v_data['prof_sid'])
+    view = viewers.get(request.sid)
+    if not view or view['mode'] != 'control':
+        return
+    if data.get('session', view.get('session')) != view.get('session'):
+        return
+    payload = {key: data[key] for key in ('text', 'error', 'pasted', 'unchanged', 'id') if key in data}
+    payload.update(sid=request.sid, session=view.get('session'))
+    socketio.emit('clipboard_data', payload, to=view['prof_sid'])
 
 
 # ── Señalización WebRTC ───────────────────────────────────────────────────────

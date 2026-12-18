@@ -44,12 +44,12 @@ def get_clipboard_text(xdo_env=None):
 
 
 def _get_clipboard_linux(xdo_env):
-    for cmd in [
-        ['xclip', '-o', '-selection', 'clipboard'],
-        ['xsel',  '--clipboard', '--output'],
-    ]:
+    commands = [['xclip', '-o', '-selection', 'clipboard'], ['xsel', '--clipboard', '--output']]
+    if (xdo_env or os.environ).get('WAYLAND_DISPLAY'):
+        commands.insert(0, ['wl-paste', '--no-newline', '--type', 'text'])
+    for cmd in commands:
         try:
-            r = subprocess.run(cmd, capture_output=True, text=True, timeout=2, env=xdo_env)
+            r = subprocess.run(cmd, capture_output=True, encoding='utf-8', timeout=2, env=xdo_env)
             if r.returncode == 0:
                 return r.stdout
         except Exception:
@@ -57,11 +57,38 @@ def _get_clipboard_linux(xdo_env):
     return ''
 
 
+def write_clipboard_linux(text, env):
+    commands = [['xclip', '-selection', 'clipboard', '-in'], ['xsel', '--clipboard', '--input']]
+    if (env or os.environ).get('WAYLAND_DISPLAY'):
+        commands.insert(0, ['wl-copy', '--type', 'text/plain;charset=utf-8'])
+    for cmd in commands:
+        try:
+            # El propietario de la selección sigue activo tras salir su padre.
+            # No retener tuberías abiertas esperando a que pierda la selección.
+            result = subprocess.run(cmd, input=text.encode('utf-8'), env=env, timeout=3,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if result.returncode == 0:
+                return True
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+    return False
+
+
+def clipboard_revision():
+    """Windows incrementa la secuencia incluso al copiar otra vez el mismo texto."""
+    if IS_WINDOWS:
+        return ctypes.windll.user32.GetClipboardSequenceNumber()
+    return None
+
+
 def _get_clipboard_win32():
     try:
         u32 = ctypes.windll.user32
         k32 = ctypes.windll.kernel32
         CF_UNICODETEXT = 13
+        u32.GetClipboardData.restype = ctypes.c_void_p
+        k32.GlobalLock.argtypes = [ctypes.c_void_p]
+        k32.GlobalUnlock.argtypes = [ctypes.c_void_p]
         if not u32.OpenClipboard(0):
             return ''
         try:
@@ -432,12 +459,13 @@ def set_dpi_aware():
 
 
 def desktop_pointer():
-    """Generador del cursor físico. La conexión X11 solo vive durante el puntero."""
+    """Posición y botón principal mientras el profesor tiene activo el puntero."""
     if IS_WINDOWS:
         from ctypes.wintypes import POINT
         point = POINT()
+        primary = 2 if ctypes.windll.user32.GetSystemMetrics(23) else 1  # SM_SWAPBUTTON
         while ctypes.windll.user32.GetPhysicalCursorPos(ctypes.byref(point)):
-            yield point.x, point.y
+            yield point.x, point.y, bool(ctypes.windll.user32.GetAsyncKeyState(primary) & 0x8000)
         return
 
     x = ctypes.CDLL('libX11.so.6')
@@ -450,8 +478,9 @@ def desktop_pointer():
         root = ctypes.c_ulong(x.XDefaultRootWindow(display))
         windows = [ctypes.c_ulong(), ctypes.c_ulong()]
         coords = [ctypes.c_int() for _ in range(4)]
-        args = [ctypes.byref(v) for v in [*windows, *coords, ctypes.c_uint()]]
+        mask = ctypes.c_uint()
+        args = [ctypes.byref(v) for v in [*windows, *coords, mask]]
         while x.XQueryPointer(display, root, *args):
-            yield coords[0].value, coords[1].value
+            yield coords[0].value, coords[1].value, bool(mask.value & (1 << 8))  # Button1Mask
     finally:
         x.XCloseDisplay(display)

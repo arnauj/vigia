@@ -17,15 +17,15 @@
 
 ### Windows
 
-[![Descargar Servidor Windows](https://img.shields.io/badge/⬇%20Servidor%20Windows-vigia--server--setup.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arnauj/vigia/releases/download/v1.2.6/vigia-server-setup.exe)
+[![Descargar Servidor Windows](https://img.shields.io/badge/⬇%20Servidor%20Windows-vigia--server--setup.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arnauj/vigia/releases/download/v1.2.7/vigia-server-setup.exe)
 &nbsp;&nbsp;
-[![Descargar Cliente Windows](https://img.shields.io/badge/⬇%20Cliente%20Windows-vigia--client--setup.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arnauj/vigia/releases/download/v1.2.6/vigia-client-setup.exe)
+[![Descargar Cliente Windows](https://img.shields.io/badge/⬇%20Cliente%20Windows-vigia--client--setup.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arnauj/vigia/releases/download/v1.2.7/vigia-client-setup.exe)
 
 ### Linux (Debian / Ubuntu / Kubuntu)
 
-[![Descargar Servidor Linux](https://img.shields.io/badge/⬇%20Servidor%20Linux-vigia--server__1.2.6__amd64.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.6_amd64.deb)
+[![Descargar Servidor Linux](https://img.shields.io/badge/⬇%20Servidor%20Linux-vigia--server__1.2.7__amd64.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.7_amd64.deb)
 &nbsp;&nbsp;
-[![Descargar Cliente Linux](https://img.shields.io/badge/⬇%20Cliente%20Linux-vigia--client__1.2.6__all.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.6_all.deb)
+[![Descargar Cliente Linux](https://img.shields.io/badge/⬇%20Cliente%20Linux-vigia--client__1.2.7__all.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.7_all.deb)
 
 </div>
 
@@ -33,12 +33,18 @@
 
 | | Servidor (profesor) | Cliente (alumno) |
 |:---:|:---:|:---:|
-| **Windows** | [vigia-server-setup.exe](https://github.com/arnauj/vigia/releases/download/v1.2.6/vigia-server-setup.exe) | [vigia-client-setup.exe](https://github.com/arnauj/vigia/releases/download/v1.2.6/vigia-client-setup.exe) |
-| **Linux .deb** | [vigia-server_1.2.6_amd64.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.6_amd64.deb) | [vigia-client_1.2.6_all.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.6_all.deb) |
+| **Windows** | [vigia-server-setup.exe](https://github.com/arnauj/vigia/releases/download/v1.2.7/vigia-server-setup.exe) | [vigia-client-setup.exe](https://github.com/arnauj/vigia/releases/download/v1.2.7/vigia-client-setup.exe) |
+| **Linux .deb** | [vigia-server_1.2.7_amd64.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.7_amd64.deb) | [vigia-client_1.2.7_all.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.7_all.deb) |
 
 </div>
 
 ---
+
+## Novedades de la versión 1.2.7
+
+- **Puntero** con bordes suavizados y una onda que marca dónde hace clic el profesor. En Windows y X11 funciona sobre el escritorio. En KDE Wayland usa «Señalar con clics en la vista previa».
+- **Texto en control remoto**. Ctrl+C y Ctrl+X copian y cortan la selección del alumno. Ctrl+V pega texto del profesor en la aplicación remota. Con Ctrl+Mayús+C puedes revisar el portapapeles del alumno, copiarlo o editar el texto y enviarlo. Si el navegador no permite la copia automática, usa el cuadro de texto. Admite hasta 500 000 caracteres de texto plano.
+- Actualiza el servidor y los clientes para utilizar ambas mejoras.
 
 ## Novedades de la versión 1.2.6
 
@@ -129,7 +135,7 @@ otro equipo se mantiene la selección del navegador.
 
 Si al actualizar sigue apareciendo el selector bloqueado de Chrome, **solo hace
 falta actualizar el servidor**, no los clientes. Cierra la ventana de VIGIA,
-reinstala el nuevo paquete con `sudo apt install --reinstall ./vigia-server_1.2.6_amd64.deb`
+reinstala el nuevo paquete con `sudo apt install --reinstall ./vigia-server_1.2.7_amd64.deb`
 y vuelve a abrir **VIGIA Servidor**. El instalador detiene el servicio y también
 las instancias de `/opt/vigia-server/server.py` abiertas por un lanzador anterior,
 y comprueba que la versión nueva responde antes de anunciar que está activo. También puedes abrir `http://localhost:5000/?capture=server`
@@ -137,7 +143,7 @@ en el equipo del profesor para elegir explícitamente la captura directa.
 
 El panel muestra la versión en el título y se puede comprobar el proceso activo
 con `curl http://localhost:5000/api/version`. Debe devolver
-`{"app":"vigia-server","version":"1.2.6"}`. El lanzador ya no reutiliza
+`{"app":"vigia-server","version":"1.2.7"}`. El lanzador ya no reutiliza
 un puerto ocupado sin verificar la versión del servidor. Si sigue apareciendo
 el error antiguo con «sesión unknown» y el consejo de instalación duplicado,
 el proceso que responde todavía tiene el código anterior.
@@ -246,7 +252,7 @@ Los paquetes `.deb` están en [`dist/`](dist/). Descárgalos desde los botones d
 **En el equipo del profesor (servidor):**
 
 ```bash
-sudo apt install ./vigia-server_1.2.6_amd64.deb
+sudo apt install ./vigia-server_1.2.7_amd64.deb
 ```
 
 Aparece **VIGIA Servidor** en el menú de inicio. El servidor arranca automáticamente al iniciar sesión.
@@ -254,7 +260,7 @@ Aparece **VIGIA Servidor** en el menú de inicio. El servidor arranca automátic
 **En los equipos de los alumnos (cliente):**
 
 ```bash
-sudo apt install ./vigia-client_1.2.6_all.deb
+sudo apt install ./vigia-client_1.2.7_all.deb
 ```
 
 Durante la instalación se pedirá la IP del servidor (se sugiere automáticamente). El cliente arranca solo al iniciar sesión.
@@ -466,8 +472,8 @@ vigia/
 │   ├── icon-192.png           — Icono PWA/Chrome app
 │   └── icon-512.png
 └── dist/
-    ├── vigia-server_1.2.6_amd64.deb
-    ├── vigia-client_1.2.6_all.deb
+    ├── vigia-server_1.2.7_amd64.deb
+    ├── vigia-client_1.2.7_all.deb
     └── installers/
         ├── vigia-server-setup.exe
         └── vigia-client-setup.exe

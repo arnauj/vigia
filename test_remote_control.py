@@ -108,6 +108,47 @@ class TestKeyMaps(unittest.TestCase):
         self.assertEqual(result2, 'a')
 
 
+class TestRemoteClipboard(unittest.TestCase):
+    def setUp(self):
+        for obj, name, value in [
+            (client, '_view_options', {'mode': 'control', 'session': 'actual'}),
+            (client, '_procesar_input', MagicMock()),
+            (client.sio, 'emit', MagicMock()),
+        ]:
+            patcher = patch.object(obj, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_paste_only_after_write(self):
+        text = '¡Hola! 👋\nsegunda línea'
+        with patch.object(platform_utils, 'write_clipboard_linux', return_value=True) as write:
+            client._clipboard_input(dict(type='paste_text', session='actual', text=text))
+            write.assert_called_once_with(text, client._xdo_env)
+            client._procesar_input.assert_called_once_with({'type': 'keycombo', 'combo': 'ctrl+v'})
+
+    def test_failed_write_does_not_paste_previous_text(self):
+        with patch.object(platform_utils, 'write_clipboard_linux', return_value=False), \
+             patch.object(client, '_tk_clipboard', return_value=None):
+            client._clipboard_input(dict(type='paste_text', session='actual', text='nuevo'))
+            client._procesar_input.assert_not_called()
+            self.assertIn('error', client.sio.emit.call_args.args[1])
+
+    def test_waits_for_new_selection(self):
+        with patch.object(client, '_read_clipboard', side_effect=['previo', 'previo', 'cortado']):
+            client._clipboard_input(dict(type='copy_text', session='actual', cut=True, id=7))
+            client._procesar_input.assert_called_once_with({'type': 'keycombo', 'combo': 'ctrl+x'})
+            client.sio.emit.assert_called_once_with('clipboard_data', {
+                'session': 'actual', 'id': 7, 'text': 'cortado'})
+
+    def test_stale_session_and_view_only_are_ignored(self):
+        with patch.object(client, '_read_clipboard') as read:
+            client._clipboard_input(dict(type='copy_text', session='anterior'))
+            client._view_options['mode'] = 'view'
+            client.on_get_clipboard({'session': 'actual'})
+            read.assert_not_called()
+            client.sio.emit.assert_not_called()
+
+
 class TestProcesarInput(unittest.TestCase):
     """Pruebas de _procesar_input usando xdotool mockeado."""
 

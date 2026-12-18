@@ -125,12 +125,16 @@ def main():
                 assert students[0][1].get(timeout=5)['activa']
                 assert students[1][1].empty(), 'Se compartió con un alumno no seleccionado'
                 def cursor():
+                    yield -480, 180, False
                     while True:
-                        yield -480, 180
+                        yield -480, 180, True
 
                 with patch.object(server.platform_utils, 'desktop_pointer', cursor):
                     page.click('#share-pointer')
                     assert pointers[0].get(timeout=5)['point'] == [.25, .5]
+                    assert pointers[0].get(timeout=5) == {'point': [.25, .5], 'click': True}
+                    page.wait_for_timeout(120)
+                    assert pointers[0].empty(), 'Mantener pulsado repite la onda'
                     assert pointers[1].empty()
                     page.click('#share-pointer')
                     assert pointers[0].get(timeout=5)['point'] is None
@@ -184,6 +188,13 @@ def main():
                 for events in pointers:
                     point = events.get(timeout=5)['point']
                     assert all(abs(n - .5) < .01 for n in point), point
+                page.mouse.down()
+                page.mouse.up()
+                assert page.is_visible('.pointer-wave')
+                for events in pointers:
+                    click = events.get(timeout=5)
+                    assert click['click'] and all(abs(n - .5) < .01 for n in click['point'])
+                page.wait_for_selector('.pointer-wave', state='detached', timeout=2000)
                 page.keyboard.press('Escape')
                 assert page.evaluate('_sharing && !punteroActivo')
                 for events in pointers:

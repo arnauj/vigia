@@ -54,7 +54,7 @@ def main():
         alumno.on('viewer_start', lambda d: alumno.emit('screen_info', {'w': 1920, 'h': 1080}))
         try:
             alumno.connect(url)
-            alumno.emit('register', {'name': 'ana - pc01'})
+            alumno.emit('register', {'name': 'ana - pc01', 'caps': {'clipboard': True}})
 
             def esperar(pred, timeout=5):
                 fin = time.time() + timeout
@@ -80,12 +80,34 @@ def main():
                     headless=True, args=['--no-sandbox'])
                 page = browser.new_page(viewport={'width': 1600, 'height': 1000})
                 page.on('pageerror', lambda error: errors.append(str(error)))
+                page.context.grant_permissions(['clipboard-read', 'clipboard-write'])
                 page.goto(url, wait_until='networkidle')
                 page.wait_for_function('Object.keys(students).length === 1 && socket.connected')
                 sid = page.evaluate('Object.keys(students)[0]')
                 page.evaluate('(sid) => abrirLiveView(sid, "control")', sid)
                 page.wait_for_function('_liveOrigW === 1920')
                 assert page.inner_text('#lv-close-label') == 'Cerrar (Esc Esc)'
+
+                # Copia remota, respuesta de otra sesión y pegado de texto local.
+                sample = '¡Qué tal! ñ 👋\nsegunda línea\tfin'
+                page.keyboard.press('Control+c')
+                copied = esperar(lambda d: d.get('type') == 'copy_text')
+                alumno.emit('clipboard_data', {'id': copied['id'], 'session': 'antigua', 'text': 'viejo'})
+                alumno.emit('clipboard_data', {'id': copied['id'], 'session': copied['session'], 'text': sample})
+                page.wait_for_function('async t => (await navigator.clipboard.readText()) === t', arg=sample, timeout=5000)
+                for text in [sample, sample * 1000]:
+                    page.evaluate('t => navigator.clipboard.writeText(t)', text)
+                    page.keyboard.press('Control+v')
+                    pasted = esperar(lambda d: d.get('type') == 'paste_text')
+                    assert pasted['text'] == text
+                    alumno.emit('clipboard_data', {'id': pasted['id'], 'session': pasted['session'], 'pasted': True})
+                page.keyboard.press('Control+x')
+                cut = esperar(lambda d: d.get('type') == 'copy_text')
+                assert cut['cut']
+                page.keyboard.press('Control+v')
+                esperar(lambda d: d.get('combo') == 'ctrl+v')
+                alumno.emit('clipboard_data', {'id': cut['id'], 'session': cut['session'], 'text': sample})
+                page.wait_for_function('!clipboardPending')
 
                 # Área de la imagen (16:9 dentro de la vista).
                 area = page.evaluate('(() => { const a = _areaContenido(); return [a.cx, a.cy, a.cw, a.ch]; })()')

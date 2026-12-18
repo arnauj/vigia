@@ -847,6 +847,9 @@ def _input_worker():
                     continue
                 if q > _input_ultimo_q:
                     _input_ultimo_q = q
+            if tipo in ('copy_text', 'paste_text'):
+                _clipboard_input(data)
+                continue
             _procesar_input(data)
             if tipo == 'mousedown':
                 pulsados.add(data.get('button', 'left'))
@@ -904,7 +907,6 @@ _cola_bloqueo       = queue.Queue(maxsize=10)
 _cola_mensajes      = queue.Queue(maxsize=20)
 _cola_chat          = queue.Queue(maxsize=100)
 _cola_clipboard_req = queue.Queue(maxsize=1)
-_cola_clipboard_res = queue.Queue(maxsize=1)
 _cola_overlay       = queue.Queue(maxsize=300)
 _en_observacion = False
 _webrtc_loop   = None   # event loop asyncio dedicado
@@ -1747,7 +1749,7 @@ def connect():
     # pantalla como vídeo si TODOS los destinatarios saben descodificarlo.
     sio.emit('register', {
         'name': f"{platform_utils.get_username()} - {socket.gethostname()}",
-        'caps': {'vstream': _AV_OK, 'webrtc': WEBRTC_OK},
+        'caps': {'vstream': _AV_OK, 'webrtc': WEBRTC_OK, 'clipboard': True},
     })
 
 
@@ -1888,12 +1890,18 @@ def on_class_settings(data):
         _prof_encima = data['teacher_on_top']
 
 _teacher_point = None
+_teacher_waves = ()
 
 
 @sio.on('teacher_pointer')
 def on_teacher_pointer(data):
-    global _teacher_point
+    global _teacher_point, _teacher_waves
     _teacher_point = data.get('point')
+    if _teacher_point is None:
+        _teacher_waves = ()
+    elif data.get('click'):
+        # Conservar el lugar del clic aunque llegue un movimiento antes del repintado.
+        _teacher_waves = (*_teacher_waves[-2:], (time.monotonic(), _teacher_point))
 
 
 @sio.on('teacher_screen')
@@ -1944,20 +1952,72 @@ def on_exec_command(data):
         'cwd': _term_cwd,
     })
 
+def _tk_clipboard(text=None):
+    if not TK_OK:
+        return None
+    reply = queue.Queue(maxsize=1)
+    try:
+        _cola_clipboard_req.put_nowait((text, reply, _view_options.get('session'), time.monotonic() + 2))
+        return reply.get(timeout=2)
+    except (queue.Empty, queue.Full):
+        return None
+
+
+def _read_clipboard():
+    return platform_utils.get_clipboard_text(_xdo_env) or _tk_clipboard() or ''
+
+
+def _clipboard_reply(data, **result):
+    if (_view_options.get('mode') == 'control'
+            and data.get('session') == _view_options.get('session')):
+        if len(result.get('text', '')) > 500000:
+            result = {'error': 'El texto supera los 500 000 caracteres.'}
+        sio.emit('clipboard_data', {'session': data.get('session'),
+                                    'id': data.get('id'), **result})
+
+
+def _clipboard_input(data):
+    """El worker ordena Ctrl+C/X, lectura y pegado con el resto del teclado."""
+    session = data.get('session')
+    if not session or session != _view_options.get('session') or _view_options.get('mode') != 'control':
+        return
+    if data['type'] == 'paste_text':
+        text = data.get('text')
+        if not isinstance(text, str) or not text or len(text) > 500000 or '\x00' in text:
+            return _clipboard_reply(data, error='Texto vacío, demasiado largo o no válido.')
+        written = (platform_utils.IS_LINUX and platform_utils.write_clipboard_linux(text, _xdo_env))
+        if not written and not _tk_clipboard(text):
+            return _clipboard_reply(data, error='No se pudo escribir en el portapapeles del alumno.')
+        if session == _view_options.get('session'):
+            _procesar_input({'type': 'keycombo', 'combo': 'ctrl+v'})
+            _clipboard_reply(data, pasted=True)
+        return
+
+    before = _read_clipboard()
+    revision = platform_utils.clipboard_revision()
+    if session != _view_options.get('session'):
+        return
+    _procesar_input({'type': 'keycombo', 'combo': 'ctrl+x' if data.get('cut') else 'ctrl+c'})
+    # Las aplicaciones publican la selección de forma asíncrona. No transferir
+    # el contenido anterior si Ctrl+C no produjo texto (p. ej. en un terminal).
+    for delay in (.04, .06, .1, .16):
+        time.sleep(delay)
+        if session != _view_options.get('session'):
+            return
+        text = _read_clipboard()
+        if text and (text != before or platform_utils.clipboard_revision() != revision):
+            return _clipboard_reply(data, text=text)
+    _clipboard_reply(data, unchanged=True)
+
+
 @sio.on('get_clipboard')
-def on_get_clipboard(_data):
-    text = platform_utils.get_clipboard_text(_xdo_env)
-    # Fallback: portapapeles vía tkinter (hilo principal)
-    if not text and TK_OK:
-        try:
-            # Vaciar respuesta anterior
-            while not _cola_clipboard_res.empty():
-                _cola_clipboard_res.get_nowait()
-            _cola_clipboard_req.put_nowait(True)
-            text = _cola_clipboard_res.get(timeout=2)
-        except Exception:
-            pass
-    sio.emit('clipboard_data', {'text': text})
+def on_get_clipboard(data):
+    if _view_options.get('mode') != 'control':
+        return
+    session = data.get('session', _view_options.get('session'))
+    if session == _view_options.get('session'):
+        _clipboard_reply(dict(data, session=session), text=_read_clipboard())
+
 
 # ── WebRTC Socket.IO handlers ─────────────────────────────────────────────────
 if WEBRTC_OK:
@@ -2245,6 +2305,44 @@ def _ui_centrar(top, w, h):
 
 
 # ── Interfaz UI ──────────────────────────────────────────────────────────────
+def _pointer_sprite(frame=None):
+    """Aro o fotograma de onda con bordes suavizados a 4×."""
+    from PIL import ImageDraw, ImageFilter
+    size = 56 if frame is None else 112
+    scale = 4
+    center = size * scale // 2
+    sprite = Image.new('RGBA', (2 * center, 2 * center))
+    draw = ImageDraw.Draw(sprite)
+
+    def circle(radius, color, width=0):
+        r = round(radius * scale)
+        rect = (center - r, center - r, center + r - 1, center + r - 1)
+        if width:
+            draw.ellipse(rect, outline=color, width=round(width * scale))
+        else:
+            draw.ellipse(rect, fill=color)
+
+    if frame is None:
+        circle(17, (255, 24, 80, 135), 6)
+        glow = sprite.getchannel('A').filter(ImageFilter.GaussianBlur(3 * scale))
+        sprite = Image.new('RGBA', sprite.size, '#ff2058')
+        sprite.putalpha(glow)
+        draw = ImageDraw.Draw(sprite)
+        circle(16, (54, 7, 37, 145), 1)
+        circle(15, 'white', 1.5)
+        circle(13.5, '#ff2058', 3)
+        circle(10.5, (255, 255, 255, 215), 1)
+        circle(4, 'white')
+        circle(2.75, '#ff2058')
+    else:
+        t = frame / 20
+        radius = 15 + 37 * (1 - (1 - t) ** 2)
+        alpha = round(255 * (1 - t))
+        circle(radius, (255, 255, 255, alpha), 1.5)
+        circle(radius - 1.5, (255, 32, 88, alpha), 3.5 - 2 * t)
+    return sprite.resize((size, size), Image.LANCZOS)
+
+
 class _VentanaProfesor:
     def __init__(self, root):
         self.top = tk.Toplevel(root); self.top.title("VIGIA · Pantalla del profesor"); self.top.configure(bg=_T.SCREEN)
@@ -2260,10 +2358,10 @@ class _VentanaProfesor:
         self._label = tk.Canvas(self.top, bg=_T.SCREEN, highlightthickness=0, bd=0)
         self._image_id = self._label.create_image(0, 0)
         self._point = None
-        self._rings = [
-            self._label.create_oval(0, 0, 0, 0, outline=color, width=width, state='hidden')
-            for color, width in [('#40101b', 8), ('white', 6), ('#ff1744', 4)]
-        ]
+        self._sprites = {}
+        self._waves = [self._label.create_image(0, 0, state='hidden') for _ in range(3)]
+        self._pointer_id = self._label.create_image(0, 0, state='hidden')
+        self._wave_frames = []
         self._label.pack(expand=True, fill='both')
         self._foto = None
         self._img_raw = None   # PIL Image original sin redimensionar
@@ -2276,19 +2374,34 @@ class _VentanaProfesor:
         self.top.bind('<Configure>', self._on_resize)
 
     def puntero(self, point, force=False):
-        if not self._foto or (not force and point == self._point) or not self.top.winfo_exists():
+        now = time.monotonic()
+        frames = [(int((now - start) * 30), pos) for start, pos in _teacher_waves
+                  if 0 <= now - start < 20 / 30]
+        if not self._foto or not self.top.winfo_exists():
             return
-        self._point = point
+        if not force and point == self._point and frames == self._wave_frames:
+            return
+        self._point, self._wave_frames = point, frames
+        cx, cy = self._label.coords(self._image_id)
+
+        def place(item, pos, frame=None):
+            if frame not in self._sprites:
+                self._sprites[frame] = ImageTk.PhotoImage(_pointer_sprite(frame))
+            x = cx + (pos[0] - 0.5) * self._foto.width()
+            y = cy + (pos[1] - 0.5) * self._foto.height()
+            self._label.coords(item, round(x), round(y))
+            self._label.itemconfigure(item, image=self._sprites[frame], state='normal')
+
+        for i, item in enumerate(self._waves):
+            if i < len(frames):
+                frame, pos = frames[i]
+                place(item, pos, frame)
+            else:
+                self._label.itemconfigure(item, state='hidden')
         if point is None:
-            for ring in self._rings:
-                self._label.itemconfigure(ring, state='hidden')
-            return
-        x, y = self._label.coords(self._image_id)
-        x += (point[0] - 0.5) * self._foto.width()
-        y += (point[1] - 0.5) * self._foto.height()
-        for ring in self._rings:
-            self._label.coords(ring, x - 13, y - 13, x + 13, y + 13)
-            self._label.itemconfigure(ring, state='normal')
+            self._label.itemconfigure(self._pointer_id, state='hidden')
+        else:
+            place(self._pointer_id, point)
 
     def _on_resize(self, event):
         # Publicar el tamaño útil para que el descodificador de vídeo escale
@@ -3371,13 +3484,19 @@ def ejecutar_interfaz():
                         else:
                             _send_overlay_cmd(d)     # Linux GTK
             while not _cola_clipboard_req.empty():
-                _cola_clipboard_req.get_nowait()
+                text, reply, session, deadline = _cola_clipboard_req.get_nowait()
                 try:
-                    cb = root.selection_get(selection='CLIPBOARD')
-                except Exception:
-                    cb = ''
-                try: _cola_clipboard_res.put_nowait(cb)
-                except Exception: pass
+                    if time.monotonic() > deadline or session != _view_options.get('session'):
+                        reply.put_nowait(None)
+                    elif text is None:
+                        reply.put_nowait(root.clipboard_get())
+                    else:
+                        root.clipboard_clear()
+                        root.clipboard_append(text)
+                        root.update_idletasks()
+                        reply.put_nowait(True)
+                except tk.TclError:
+                    reply.put_nowait(None)
         except: pass
         root.after(33, check)
     check(); root.mainloop()

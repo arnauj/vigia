@@ -286,13 +286,27 @@
     }
     #live-badge.pointing :is(#share-preview, #share-preview-video).show {
       order: 1; width: 100%; height: calc(100dvh - 100px);
-      border: 0; cursor: crosshair; touch-action: none;
+      border: 0; cursor: none; touch-action: none;
     }
     #pointer-ring {
       position: fixed; pointer-events: none; transform: translate(-50%, -50%);
-      width: 28px; height: 28px; border-radius: 50%; border: 4px solid #ff1744;
-      box-shadow: 0 0 0 2px white, 0 0 0 3px #40101b;
+      box-sizing: border-box; width: 27px; height: 27px; border-radius: 50%;
+      border: 3px solid #ff2058;
+      background: radial-gradient(circle, #ff2058 2.5px, white 3px 4px, transparent 4.5px);
+      box-shadow: 0 0 0 1.5px white, 0 0 0 2.5px #36072590, 0 0 10px #ff205888, inset 0 0 0 1px white;
     }
+    .pointer-wave {
+      position: fixed; pointer-events: none; transform: translate(-50%, -50%);
+      box-sizing: border-box; border-radius: 50%; border: 4px solid #ff2058;
+      box-shadow: 0 0 0 1.5px white;
+      animation: pointer-wave .67s ease-out forwards;
+    }
+    @keyframes pointer-wave {
+      from { width: 30px; height: 30px; opacity: 1; }
+      to { width: 104px; height: 104px; border-width: 1px; opacity: 0; }
+    }
+    #pointer-manual[hidden] { display: none; }
+    #pointer-manual { margin-left: 0; }
 
     #topbar {
       display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px;
@@ -1115,7 +1129,7 @@
       border-radius: 8px; padding: 10px 12px; font-family: var(--font-mono);
       font-size: 13px; resize: vertical;
     }
-    #clipboard-box .cb-footer { display:flex; gap:8px; justify-content:flex-end; margin-top:12px; }
+    #clipboard-box .cb-footer { display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end; margin-top:12px; }
     #clipboard-box .cb-footer button {
       background: none; border: 1px solid var(--card-border); color: var(--text-2);
       border-radius: 8px; padding: 5px 14px; cursor: pointer; font-size: 13px;
@@ -1575,6 +1589,8 @@
   <span id="live-target">Compartiendo tu pantalla con toda la clase</span>
   <img id="share-preview" alt="Previsualización" title="Lo que ven los alumnos" />
   <video id="share-preview-video" muted autoplay playsinline title="Lo que ven los alumnos"></video>
+  <button type="button" class="live-stop" id="pointer-manual" hidden
+          onclick="modoPuntero(true, true)">Señalar con clics en la vista previa</button>
   <span id="pointer-ring" hidden></span>
   <button type="button" class="live-stop" id="share-pointer" aria-pressed="false"
           onclick="modoPuntero(!punteroActivo)" title="Señalar a los alumnos sin dibujar">
@@ -2164,7 +2180,7 @@ socket.on('full_student_list', (list) => {
       connected_at: s.connected_at,
       locked: s.locked || false,
       vstream: !!s.vstream,   // sabe descodificar el vídeo del profesor
-      webrtc: s.webrtc,
+      webrtc: s.webrtc, clipboard: !!s.clipboard,
     };
     renderCard(s.sid);
     if (s.locked) updateLockState(s.sid, true);
@@ -2179,7 +2195,7 @@ socket.on('student_connected', (data) => {
     image: null, last_seen: '—',
     connected_at: data.connected_at,
     vstream: !!data.vstream,
-    webrtc: data.webrtc,
+    webrtc: data.webrtc, clipboard: !!data.clipboard,
   };
   // Alumno que llega con la pantalla ya compartida por vídeo: el servidor le
   // manda la configuración al registrarse, pero si no sabe descodificar hay
@@ -3372,6 +3388,7 @@ function cerrarLiveView() {
   if (_liveviewSid && socket.connected) socket.emit('stop_view', { sid: _liveviewSid, session: _liveviewSession });
   _liveviewSid = null;
   _liveviewSession = null;
+  clearTimeout(clipboardPending?.timer); clipboardPending = null;
   _resetLiveFrames();
   _overlayEnabled = false;
   _overlayDrawMode = false;
@@ -3558,26 +3575,84 @@ function _fallbackJPEG(razon) {
 }
 
 // ── Portapapeles remoto ────────────────────────────────────────────────────
-function pedirPortapapeles() {
-  if (!_liveviewSid) return;
-  socket.emit('get_clipboard', { sid: _liveviewSid });
+let clipboardSeq = 0;
+let clipboardPending = null;
+
+function esperarClipboard(op) {
+  clearTimeout(clipboardPending?.timer);
+  const id = ++clipboardSeq;
+  const timer = setTimeout(() => {
+    clipboardPending = null;
+    toast('El portapapeles del alumno no ha respondido.');
+  }, 6000);
+  clipboardPending = {id, op, timer};
+  return id;
 }
 
-socket.on('clipboard_data', (data) => {
-  const text = data.text ?? '';
-  document.getElementById('clipboard-textarea').value = text;
+function pedirPortapapeles() {
+  if (!_liveviewSid || _liveviewMode !== 'control') return;
+  socket.emit('get_clipboard', { sid: _liveviewSid, session: _liveviewSession,
+    id: esperarClipboard('read') });
+}
+
+function pegarTextoAlumno(text) {
+  if (!_liveviewSid || _liveviewMode !== 'control') return;
+  if (!text || text.includes('\0')) { toast('Solo se puede pegar texto.'); return; }
+  if (text.length > 500000) { toast('El texto supera los 500 000 caracteres.'); return; }
+  _enviarInput({sid: _liveviewSid, type: 'paste_text', text, id: esperarClipboard('paste')});
+  cerrarPortapapeles();
+}
+
+function mostrarClipboard(text) {
+  const ta = document.getElementById('clipboard-textarea');
+  ta.value = text;
+  ta.readOnly = !students[_liveviewSid]?.clipboard;
+  document.getElementById('clipboard-paste-btn').hidden = ta.readOnly;
   document.getElementById('clipboard-overlay').classList.add('show');
-  document.getElementById('clipboard-textarea').select();
-  // Intentar escribir directamente al portapapeles del servidor (funciona en localhost)
-  navigator.clipboard?.writeText(text).catch(() => {});
+  ta.focus();
+  ta.select();
+}
+
+socket.on('clipboard_data', async data => {
+  const pending = clipboardPending;
+  if (!pending || !_liveviewSid || _liveviewMode !== 'control' ||
+      data.sid !== _liveviewSid || data.session !== _liveviewSession) return;
+  if (data.id !== pending.id && !(pending.op === 'read' && !students[_liveviewSid]?.clipboard)) return;
+  clearTimeout(pending.timer);
+  clipboardPending = null;
+  if (data.error) { toast(data.error); return; }
+  if (pending.op === 'paste') return;
+  const text = data.text ?? '';
+  if (pending.op === 'read') { mostrarClipboard(text); return; }
+  if (!text || data.unchanged) {
+    toast('No se detectó una nueva selección de texto. Puedes revisar el portapapeles del alumno.');
+    return;
+  }
+  clipboardPending = pending;
+  try {
+    await navigator.clipboard.writeText(text);
+    if (clipboardPending === pending) toast('Texto copiado al portapapeles del profesor.', 'connect');
+  } catch {
+    if (clipboardPending === pending) mostrarClipboard(text);
+  } finally {
+    if (clipboardPending === pending) clipboardPending = null;
+  }
 });
 
-function copiarPortapapeles() {
+async function copiarPortapapeles() {
   const ta = document.getElementById('clipboard-textarea');
+  ta.focus();
   ta.select();
-  navigator.clipboard?.writeText(ta.value)
-    .then(() => { toast('📋 Copiado al portapapeles', 'connect'); cerrarPortapapeles(); })
-    .catch(() => { document.execCommand('copy'); toast('📋 Copiado al portapapeles', 'connect'); cerrarPortapapeles(); });
+  try {
+    await navigator.clipboard.writeText(ta.value);
+  } catch {
+    if (!document.execCommand('copy')) {
+      toast('Pulsa Ctrl+C para copiar el texto seleccionado.');
+      return;
+    }
+  }
+  toast('Texto copiado al portapapeles del profesor.', 'connect');
+  cerrarPortapapeles();
 }
 
 function cerrarPortapapeles() {
@@ -3650,7 +3725,8 @@ function _enviarInput(payload, fiable = false) {
   const tipo = payload.type;
   const esMovimiento = tipo === 'mousemove' && !fiable;
   const channel = esMovimiento && _dc_mouse?.readyState === 'open' ? _dc_mouse : _dc_kbd;
-  if (channel?.readyState === 'open') {
+  // Los mensajes de datos WebRTC tienen un límite negociado, incluido el JSON.
+  if (channel?.readyState === 'open' && !(tipo === 'paste_text' && payload.text.length > 8000)) {
     // No encolar posiciones viejas detrás de un canal congestionado.
     if (esMovimiento && channel.bufferedAmount > 2048) return;
     try { channel.send(JSON.stringify(payload)); return; }
@@ -3760,7 +3836,24 @@ document.addEventListener('DOMContentLoaded', function () {
       if (idx >= 0) { _overlaySize = _PZ_GROSORES[idx]; _syncOverlayUi(); }
       return;
     }
-    if (e.ctrlKey && e.shiftKey && e.key === 'C') { e.preventDefault(); pedirPortapapeles(); return; }
+    const tecla = e.key.toLowerCase();
+    if (e.ctrlKey && e.shiftKey && tecla === 'c') { e.preventDefault(); pedirPortapapeles(); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && students[_liveviewSid]?.clipboard) {
+      if (tecla === 'c' || tecla === 'x') {
+        e.preventDefault();
+        if (!e.repeat) _enviarInput({sid: _liveviewSid, type: 'copy_text',
+          cut: tecla === 'x', id: esperarClipboard('copy')});
+        return;
+      }
+      if (tecla === 'v') {
+        // Si la respuesta aún viaja, pegar en orden desde el propio alumno.
+        if (clipboardPending?.op === 'copy') {
+          e.preventDefault();
+          _enviarInput({sid: _liveviewSid, type: 'keycombo', combo: 'ctrl+v'});
+        }
+        return; // El evento paste trae el texto incluso por HTTP sin Clipboard API.
+      }
+    }
     e.preventDefault();
 
     // Tecla modificadora sola: no enviar (el estado se incluye en cada keycombo)
@@ -3788,6 +3881,13 @@ document.addEventListener('DOMContentLoaded', function () {
       const k = _mapKey(e.key);
       if (k) _enviarInput({ sid: _liveviewSid, type: 'keypress', key: k });
     }
+  });
+
+  ov.addEventListener('paste', e => {
+    if (_liveviewMode !== 'control' || !students[_liveviewSid]?.clipboard ||
+        _overlayDrawMode || e.target.closest('input, textarea, [contenteditable]')) return;
+    e.preventDefault();
+    pegarTextoAlumno(e.clipboardData?.getData('text/plain'));
   });
 
   ov.addEventListener('keyup', (e) => {
@@ -4371,19 +4471,25 @@ let ultimoPunto = 0;
 function vistaPuntero() {
   if (!punteroActivo) return;
   document.getElementById('live-badge').classList.add('pointing');
-  document.getElementById('live-target').textContent = 'Mueve el ratón sobre la imagen para señalar · Esc para salir';
+  document.getElementById('live-target').textContent = 'Haz clic para marcar con una onda · Esc para salir';
 }
 socket.on('pointer_preview', vistaPuntero);
 
-function modoPuntero(activar) {
+socket.on('pointer_position_only', () => {
+  if (punteroActivo) document.getElementById('pointer-manual').hidden = false;
+});
+
+function modoPuntero(activar, manual = false) {
   if (activar && !_sharing) return;
   clearTimeout(ultimoPunto);
   punteroActivo = activar;
   document.getElementById('share-pointer').setAttribute('aria-pressed', String(activar));
-  const desktop = !_shareStream || _shareStream.getVideoTracks()[0]?.getSettings().displaySurface === 'monitor';
+  document.getElementById('pointer-manual').hidden = true;
+  const desktop = !manual && (!_shareStream || _shareStream.getVideoTracks()[0]?.getSettings().displaySurface === 'monitor');
   socket.emit('teacher_pointer_mode', { enabled: activar, desktop });
   if (!activar) {
     document.getElementById('pointer-ring').hidden = true;
+    document.querySelectorAll('.pointer-wave').forEach(w => w.remove());
     document.getElementById('live-badge').classList.remove('pointing');
     _actualizarBoton(_sharing);
   } else if (desktop) {
@@ -4402,7 +4508,8 @@ function moverPuntero(e) {
   const escala = Math.min(r.width / w, r.height / h);
   const x = .5 + (e.clientX - r.left - r.width / 2) / (w * escala);
   const y = .5 + (e.clientY - r.top - r.height / 2) / (h * escala);
-  const dentro = e.type === 'pointermove' && x >= 0 && x <= 1 && y >= 0 && y <= 1;
+  const click = e.type === 'pointerdown' && e.button === 0;
+  const dentro = e.type !== 'pointerleave' && x >= 0 && x <= 1 && y >= 0 && y <= 1;
   const ring = document.getElementById('pointer-ring');
   ring.hidden = !dentro;
   if (dentro) {
@@ -4411,8 +4518,16 @@ function moverPuntero(e) {
   }
   clearTimeout(ultimoPunto);
   const point = dentro ? [x, y] : null;
-  const enviar = () => socket.emit('teacher_pointer_move', {point});
-  if (!dentro || performance.now() - ultimoEnvioPuntero >= 33) {
+  if (click && dentro) {
+    const wave = document.createElement('span');
+    wave.className = 'pointer-wave';
+    wave.style.left = ring.style.left;
+    wave.style.top = ring.style.top;
+    wave.addEventListener('animationend', () => wave.remove(), {once: true});
+    ring.before(wave);
+  }
+  const enviar = () => socket.emit('teacher_pointer_move', {point, click});
+  if (click || !dentro || performance.now() - ultimoEnvioPuntero >= 33) {
     ultimoEnvioPuntero = performance.now();
     enviar();
   } else {
@@ -4421,6 +4536,7 @@ function moverPuntero(e) {
 }
 let ultimoEnvioPuntero = 0;
 for (const medio of document.querySelectorAll('#share-preview, #share-preview-video')) {
+  medio.addEventListener('pointerdown', moverPuntero);
   medio.addEventListener('pointermove', moverPuntero);
   medio.addEventListener('pointerleave', moverPuntero);
 }
@@ -5249,7 +5365,7 @@ function _actualizarPrompt(cwd) {
     <button onclick="abrirSettings()" title="Ajustar calidad y fluidez sin cerrar la sesión"><i data-lucide="settings" size="12"></i> Configuración</button>
     <button id="lv-overlay-toggle" style="display:none" title="Dibujar y señalar sobre la pantalla del alumno"><i data-lucide="presentation" size="12"></i> <span>Pizarra</span></button>
     <button id="lv-clipboard-btn" onclick="pedirPortapapeles()" style="display:none"
-            title="Obtener portapapeles del alumno (Ctrl+Shift+C)"><i data-lucide="clipboard" size="12"></i> Portapapeles</button>
+            title="Revisar el portapapeles y transferir texto (Ctrl+Shift+C)"><i data-lucide="clipboard" size="12"></i> Portapapeles</button>
     <button onclick="cerrarLiveView()" title="En control remoto, Esc va al alumno: pulsa Esc dos veces para cerrar"><i data-lucide="x" size="12"></i> <span id="lv-close-label">Cerrar (Esc)</span></button>
   </div>
   <div id="liveview-body">
@@ -5266,8 +5382,9 @@ function _actualizarPrompt(cwd) {
 <div id="clipboard-overlay">
   <div id="clipboard-box">
     <h3 class="d-flex align-items-center gap-2"><i data-lucide="clipboard" size="12"></i> Portapapeles del alumno</h3>
-    <textarea id="clipboard-textarea" readonly placeholder="Esperando contenido…"></textarea>
+    <textarea id="clipboard-textarea" placeholder="Pega o escribe aquí el texto para el alumno…"></textarea>
     <div class="cb-footer">
+      <button id="clipboard-paste-btn" onclick="pegarTextoAlumno(document.getElementById('clipboard-textarea').value)">Pegar en el alumno</button>
       <button id="clipboard-copy-btn" onclick="copiarPortapapeles()">Copiar al servidor</button>
       <button onclick="cerrarPortapapeles()">Cerrar</button>
     </div>
