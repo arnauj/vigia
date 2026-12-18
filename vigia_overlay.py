@@ -144,7 +144,11 @@ class PizarraOverlay:
             x1, y1 = self._xy(it, n[2], n[3], it.get('x1', 0), it.get('y1', 0))
             ctx.move_to(x0, y0)
             ctx.line_to(x1 + (0.01 if (x0, y0) == (x1, y1) else 0), y1)
+            ctx.save()
+            if it.get('erase'):
+                ctx.set_operator(cairo.OPERATOR_DEST_OUT)
             ctx.stroke()
+            ctx.restore()
         elif kind == 'text':
             x, y = self._xy(it, n[0], n[1], it.get('x', 0), it.get('y', 0))
             fs = max(14.0, float(it.get('size', 6)) * 3)
@@ -265,8 +269,8 @@ def item_de_comando(cmd):
     t = cmd.get('type', '')
     comun = {'id': cmd.get('id'), 'color': str(cmd.get('color') or '#ff3b30'),
              'size': max(1.0, min(200.0, _num(cmd.get('size'), 6)))}
-    if t == 'overlay_draw':
-        return {**comun, 'kind': 'line', 'n': _n(cmd, 4),
+    if t in ('overlay_draw', 'overlay_erase'):
+        return {**comun, 'kind': 'line', 'n': _n(cmd, 4), 'erase': t == 'overlay_erase',
                 'alpha': max(0.05, min(1.0, _num(cmd.get('alpha'), 1.0))),
                 'x0': _num(cmd.get('x0')), 'y0': _num(cmd.get('y0')),
                 'x1': _num(cmd.get('x1')), 'y1': _num(cmd.get('y1'))}

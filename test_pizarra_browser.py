@@ -133,6 +133,24 @@ def main():
                 time.sleep(0.2)
                 assert not any(e.get('type') in ('mousedown', 'mouseup')
                                for e in list(eventos.queue))
+                # La goma solo quita la zona recorrida y se deshace de una vez.
+                def tinta(x):
+                    return page.evaluate("""x => {
+                        const [px, py] = _pzPx([x, .1]);
+                        return _overlayCtx.getImageData(px, py, 1, 1).data[3];
+                    }""", x)
+                assert tinta(.2)
+                page.keyboard.press('g')
+                assert page.is_visible('#pz-dock [data-tool="eraser"].active')
+                page.mouse.move(*punto(.2, .07))
+                page.mouse.down()
+                page.mouse.move(*punto(.2, .13), steps=3)
+                page.mouse.up()
+                goma = esperar(lambda d: d.get('type') == 'overlay_erase')
+                assert not tinta(.2) and tinta(.15)
+                page.keyboard.press('Control+z')
+                assert esperar(lambda d: d.get('type') == 'overlay_undo')['id'] == goma['id']
+                assert tinta(.2)
                 # Rectángulo con atajo R
                 page.keyboard.press('r')
                 assert page.get_attribute('#pz-dock [data-tool="rect"]', 'class').endswith('active')

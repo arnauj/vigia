@@ -67,6 +67,8 @@ _SCRIPT = r'''
     var lista = workspace.stackingOrder ||
         (workspace.windowList ? workspace.windowList() : workspace.clientList());
     var res = {screens: [], windows: [], activada: false};
+    if (workspace.cursorPos)
+        res.cursor = [workspace.cursorPos.x, workspace.cursorPos.y];
     if (workspace.screens !== undefined) {
         for (var s = 0; s < workspace.screens.length; s++) {
             var o = workspace.screens[s], r = rect(o.geometry);

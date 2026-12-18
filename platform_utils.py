@@ -429,3 +429,29 @@ def set_dpi_aware():
             ctypes.windll.user32.SetProcessDPIAware()
         except Exception:
             pass
+
+
+def desktop_pointer():
+    """Generador del cursor físico. La conexión X11 solo vive durante el puntero."""
+    if IS_WINDOWS:
+        from ctypes.wintypes import POINT
+        point = POINT()
+        while ctypes.windll.user32.GetPhysicalCursorPos(ctypes.byref(point)):
+            yield point.x, point.y
+        return
+
+    x = ctypes.CDLL('libX11.so.6')
+    x.XOpenDisplay.restype = ctypes.c_void_p
+    x.XDefaultRootWindow.restype = ctypes.c_ulong
+    display = ctypes.c_void_p(x.XOpenDisplay(None))
+    if not display:
+        return
+    try:
+        root = ctypes.c_ulong(x.XDefaultRootWindow(display))
+        windows = [ctypes.c_ulong(), ctypes.c_ulong()]
+        coords = [ctypes.c_int() for _ in range(4)]
+        args = [ctypes.byref(v) for v in [*windows, *coords, ctypes.c_uint()]]
+        while x.XQueryPointer(display, root, *args):
+            yield coords[0].value, coords[1].value
+    finally:
+        x.XCloseDisplay(display)

@@ -26,6 +26,7 @@ def main():
     logging.getLogger('werkzeug').setLevel(logging.ERROR)
     capture_options = []
     captures = []
+    pointers = []
 
     class SyntheticCapture:
         name = 'spectacle'
@@ -33,6 +34,9 @@ def main():
         def __init__(self):
             self.closed = False
             captures.append(self)
+
+        def monitor(self):
+            return dict(left=-640, top=0, width=640, height=360)
 
         def grab(self):
             return Image.new('RGB', (640, 360), 'red')
@@ -70,6 +74,8 @@ def main():
                 peer = socketio.Client()
                 frames = queue.Queue()
                 peer.on('teacher_screen', frames.put)
+                pointers.append(queue.Queue())
+                peer.on('teacher_pointer', pointers[-1].put)
                 peer.connect(url, transports=['websocket'])
                 peer.emit('register', {'name': name})
                 students.append((peer, frames))
@@ -118,6 +124,16 @@ def main():
                 page.click('#screen-list .screen-option')
                 assert students[0][1].get(timeout=5)['activa']
                 assert students[1][1].empty(), 'Se compartió con un alumno no seleccionado'
+                def cursor():
+                    while True:
+                        yield -480, 180
+
+                with patch.object(server.platform_utils, 'desktop_pointer', cursor):
+                    page.click('#share-pointer')
+                    assert pointers[0].get(timeout=5)['point'] == [.25, .5]
+                    assert pointers[1].empty()
+                    page.click('#share-pointer')
+                    assert pointers[0].get(timeout=5)['point'] is None
                 page.click('#btn-compartir')
                 for _, frames in students:
                     assert frames.get(timeout=5)['activa'] is False
@@ -161,6 +177,17 @@ def main():
                 for _, frames in students:
                     assert frames.get(timeout=5)['activa']
                 page.wait_for_function('_shareRunning')
+                page.click('#share-pointer')
+                page.wait_for_selector('#live-badge.pointing')
+                preview = page.locator('#share-preview-video').bounding_box()
+                page.mouse.move(preview['x'] + preview['width']/2, preview['y'] + preview['height']/2)
+                for events in pointers:
+                    point = events.get(timeout=5)['point']
+                    assert all(abs(n - .5) < .01 for n in point), point
+                page.keyboard.press('Escape')
+                assert page.evaluate('_sharing && !punteroActivo')
+                for events in pointers:
+                    assert events.get(timeout=5)['point'] is None
                 page.click('#btn-compartir')
                 for _, frames in students:
                     assert frames.get(timeout=5)['activa'] is False

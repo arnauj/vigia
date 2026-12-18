@@ -16,6 +16,7 @@ import html
 import itertools
 import json
 import threading
+import urllib.request
 import subprocess
 import webbrowser
 import shutil
@@ -436,6 +437,39 @@ def api_version():
     return response
 
 
+_update_lock = threading.Lock()
+_update_next_check = 0
+_update_available = None
+
+
+def _newer_release(tag):
+    match = re.fullmatch(r'v?([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})', str(tag))
+    if match:
+        version = match.group(1)
+        if tuple(map(int, version.split('.'))) > tuple(map(int, VERSION.split('.'))):
+            return version
+    return None
+
+
+@app.route('/api/update')
+def api_update():
+    """Una consulta por hora para todos los paneles, independiente del arranque."""
+    global _update_next_check, _update_available
+    if time.monotonic() >= _update_next_check and _update_lock.acquire(blocking=False):
+        try:
+            _update_next_check = time.monotonic() + 3600
+            url = 'https://api.github.com/repos/arnauj/vigia/releases/latest'
+            with urllib.request.urlopen(url, timeout=4) as response:
+                release = json.loads(response.read(1024 * 1024))
+            if isinstance(release, dict) and not (release.get('draft') or release.get('prerelease')):
+                _update_available = _newer_release(release.get('tag_name'))
+        except (OSError, ValueError):
+            pass  # Conservar el último aviso si el aula pierde Internet.
+        finally:
+            _update_lock.release()
+    return jsonify(version=_update_available)
+
+
 @app.route('/img/<path:filename>')
 def serve_img(filename):
     from flask import send_from_directory
@@ -510,6 +544,8 @@ def on_register_teacher():
 
 @socketio.on('disconnect')
 def on_disconnect():
+    _stop_pointer(request.sid)
+    _jpeg_shares.pop(request.sid, None)
     _teacher_sids.discard(request.sid)
     for student_sid, viewer in list(viewers.items()):
         if viewer['prof_sid'] == request.sid:
@@ -1125,6 +1161,14 @@ def _teacher_capture_loop(capture):
                 if img is None:   # ventana minimizada, tapada o en otro escritorio
                     socketio.sleep(0.5)
                     continue
+                if sct is not None:
+                    capture['area'] = region
+                elif ventana is not None:
+                    capture['area'] = ventana.zona
+                elif hasattr(capturer, 'zona_logica'):
+                    capture['area'] = capturer.zona_logica() or next(iter(capturer.monitors()), None)
+                elif hasattr(capturer, 'monitor'):
+                    capture['area'] = capturer.monitor()
                 img = _escalar_para_compartir(img, _share_cfg['width'])
                 buf = io.BytesIO()
                 img.save(buf, 'JPEG', quality=_share_cfg['quality'])
@@ -1461,6 +1505,112 @@ def on_get_screens():
         emit('screens_list', {'error': f'Error al obtener pantallas: {e}'})
 
 
+# El puntero viaja separado de la imagen: funciona incluso con una diapositiva
+# estática, sin volver a codificar la pantalla a cada movimiento.
+_pointers = {}
+_jpeg_shares = {}
+
+
+def _send_pointer(state, point):
+    for sid in (state['sids'] or list(students)):
+        if sid in students:
+            socketio.emit('teacher_pointer', {'point': point}, to=sid)
+
+
+def _stop_pointer(sid):
+    state = _pointers.pop(sid, None)
+    if state:
+        _send_pointer(state, None)
+
+
+def _desktop_pointer_loop(sid, state, capture):
+    cursor = None
+    try:
+        wayland = screen_capture.is_wayland()
+        if not capture:
+            # getDisplayMedia no identifica la pantalla: con varias, usar
+            # la vista previa para no señalar en el monitor equivocado.
+            if wayland:
+                monitors = screen_capture.wayland_monitors()
+            else:
+                import mss
+                with mss.mss() as sct:
+                    monitors = sct.monitors[1:]
+            if len(monitors) != 1:
+                return
+            area = monitors[0]
+        if not wayland:
+            cursor = platform_utils.desktop_pointer()
+        last, sent = None, 0
+        while _pointers.get(sid) is state:
+            if capture:
+                if not capture['running']:
+                    return
+                area = capture.get('area')
+            if not area:
+                return
+            if wayland:
+                pos = (kwin_info.consultar(max_age=0.03, timeout=1) or {}).get('cursor')
+                if not pos:
+                    return
+            else:
+                pos = next(cursor)
+            x = (pos[0] - area['left']) / area['width']
+            y = (pos[1] - area['top']) / area['height']
+            point = [x, y] if 0 <= x < 1 and 0 <= y < 1 else None
+            now = time.monotonic()
+            if _pointers.get(sid) is state and (point != last or now - sent >= 1):
+                _send_pointer(state, point)
+                last, sent = point, now
+            socketio.sleep(0.05 if wayland else 0.033)
+    except Exception as exc:
+        print(f'[VIGIA] Puntero de escritorio no disponible: {exc}')
+    finally:
+        if cursor:
+            cursor.close()
+        if _pointers.get(sid) is state:
+            _send_pointer(state, None)
+            state['manual'] = True
+            socketio.emit('pointer_preview', {}, to=sid)
+
+
+@socketio.on('teacher_pointer_mode')
+def on_pointer_mode(data):
+    sid = request.sid
+    if sid not in _teacher_sids:
+        return
+    _stop_pointer(sid)
+    if not data.get('enabled'):
+        return
+    capture = _teacher_capture if _teacher_capture['running'] and _teacher_capture['sid'] == sid else None
+    manual = not data.get('desktop') or request.remote_addr not in ('127.0.0.1', '::1')
+    if capture:
+        targets = capture['sids']
+    elif _teacher_stream['active'] and _teacher_stream['sid'] == sid:
+        targets = _teacher_stream['sids']
+    elif sid in _jpeg_shares:
+        targets = _jpeg_shares[sid]
+    else:
+        return
+    state = {'sids': targets, 'manual': manual}
+    _pointers[sid] = state
+    if not manual:
+        socketio.start_background_task(_desktop_pointer_loop, sid, state, capture)
+    elif data.get('desktop'):
+        emit('pointer_preview', {})
+
+
+@socketio.on('teacher_pointer_move')
+def on_pointer_move(data):
+    state = _pointers.get(request.sid)
+    if not state or not state['manual']:
+        return
+    point = data.get('point')
+    if point is None or (isinstance(point, list) and len(point) == 2 and
+                         all(isinstance(v, (int, float)) and 0 <= v <= 1 for v in point)):
+        _send_pointer(state, point)
+
+
 @socketio.on('start_teacher_capture')
 def on_start_teacher_capture(data=None):
     global _teacher_capture
@@ -1481,6 +1631,7 @@ def on_start_teacher_capture(data=None):
 
 @socketio.on('stop_teacher_capture')
 def on_stop_teacher_capture():
+    _stop_pointer(request.sid)
     _teacher_capture['running'] = False
     socketio.emit('teacher_screen', {'activa': False})
     print('[📺] Compartir pantalla del profesor: detenido')
@@ -1529,6 +1680,7 @@ def on_teacher_stream_chunk(data):
 def on_teacher_stream_stop(_data=None):
     if not _teacher_stream['active']:
         return
+    _stop_pointer(_teacher_stream['sid'])
     _teacher_stream['active'] = False
     _emitir_a_alumnos('teacher_stream_stop', {})
     _teacher_stream['sid'] = None
@@ -1539,6 +1691,11 @@ def on_teacher_stream_stop(_data=None):
 @socketio.on('teacher_screenshot')
 def on_teacher_screenshot(data):
     activa = data.get('activa', True)
+    if activa:
+        _jpeg_shares[request.sid] = data.get('sids')
+    else:
+        _jpeg_shares.pop(request.sid, None)
+        _stop_pointer(request.sid)
     payload = {'activa': activa, 'image': data.get('image') if activa else None}
     sids = data.get('sids')
     if sids:

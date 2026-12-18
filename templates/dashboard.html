@@ -171,6 +171,10 @@
     }
     .brand-mark svg { width: 18px; height: 18px; }
     .brand-name { font-size: 16px; font-weight: 700; letter-spacing: .06em; }
+    #update-notice {
+      background: var(--accent-soft); color: var(--text); border-radius: 8px;
+      padding: 8px 12px; font-size: 0.82rem; font-weight: 600;
+    }
     .brand-version {
       margin-left: auto; font-family: var(--font-mono); font-size: 11px;
       color: var(--muted); border: 1px solid var(--card-border);
@@ -274,6 +278,21 @@
     }
     .live-stop svg { width: 13px; height: 13px; }
     .live-stop:hover { background: var(--red-soft); }
+    #share-pointer[aria-pressed="true"] { background: var(--red); color: white; }
+    #share-pointer + .live-stop { margin-left: 0; }
+    #live-badge.pointing {
+      position: fixed; inset: 0; z-index: 980; background: var(--card-bg);
+      align-content: flex-start;
+    }
+    #live-badge.pointing :is(#share-preview, #share-preview-video).show {
+      order: 1; width: 100%; height: calc(100dvh - 100px);
+      border: 0; cursor: crosshair; touch-action: none;
+    }
+    #pointer-ring {
+      position: fixed; pointer-events: none; transform: translate(-50%, -50%);
+      width: 28px; height: 28px; border-radius: 50%; border: 4px solid #ff1744;
+      box-shadow: 0 0 0 2px white, 0 0 0 3px #40101b;
+    }
 
     #topbar {
       display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px;
@@ -1296,9 +1315,10 @@
     #settings-box {
       background: var(--card-bg); border: 1px solid var(--card-border);
       color: var(--text);
-      border-radius: 16px; width: min(520px, 94vw); padding: 22px 24px 0;
+      width: 100%; height: 100%; box-sizing: border-box; padding: 22px 24px 0;
+      display: flex; flex-direction: column;
       box-shadow: var(--shadow);
-      max-height: 94vh; overflow-y: auto;
+      overflow-y: auto;
       font-size: 0.82rem;
       animation: settings-in .18s ease-out;
     }
@@ -1332,8 +1352,24 @@
     .settings-btn svg { width: 15px; height: 15px; }
     .preset-btn .preset-name { font-weight: 600; display: block; margin-bottom: 2px; }
     .preset-btn .preset-desc { font-size: 0.72rem; color: var(--muted); }
+    #settings-box > * { flex-shrink: 0; }
+    .settings-grid {
+      display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr);
+      padding-bottom: 14px;
+    }
+    @media (min-width: 960px) {
+      .settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .settings-students { grid-column: 2; grid-row: 2 / span 2; }
+    }
+    @media (min-width: 1400px) {
+      .settings-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .settings-students { grid-column: 3; grid-row: 1 / span 2; }
+    }
+    @media (max-width: 540px) {
+      .settings-row { flex-wrap: wrap; }
+      .settings-presets { flex-direction: column; }
+    }
     .settings-section {
-      margin-bottom: 14px;
       padding: 14px 16px;
       border: 1px solid var(--card-border);
       border-radius: 12px;
@@ -1438,7 +1474,7 @@
     #settings-footer {
       position: sticky; bottom: 0;
       display: flex; justify-content: flex-end; gap: 8px;
-      margin: 4px -24px 0; padding: 12px 24px 16px;
+      margin: auto -24px 0; padding: 12px 24px 16px;
       background: linear-gradient(180deg, transparent, var(--card-bg) 30%);
     }
     #settings-footer button {
@@ -1486,6 +1522,8 @@
     <span class="brand-version">{{ vigia_version }}</span>
   </div>
 
+  <a id="update-notice" hidden href="https://github.com/arnauj/vigia/releases/latest"
+     target="_blank" rel="noopener noreferrer"></a>
   <div class="nav-label">Aula</div>
   <div class="nav-item current" aria-current="page">
     <i data-lucide="users"></i><span>Alumnos</span>
@@ -1537,6 +1575,11 @@
   <span id="live-target">Compartiendo tu pantalla con toda la clase</span>
   <img id="share-preview" alt="Previsualización" title="Lo que ven los alumnos" />
   <video id="share-preview-video" muted autoplay playsinline title="Lo que ven los alumnos"></video>
+  <span id="pointer-ring" hidden></span>
+  <button type="button" class="live-stop" id="share-pointer" aria-pressed="false"
+          onclick="modoPuntero(!punteroActivo)" title="Señalar a los alumnos sin dibujar">
+    <i data-lucide="locate-fixed"></i> Puntero
+  </button>
   <button type="button" class="live-stop" onclick="detenerCompartir()"><i data-lucide="square"></i> Detener</button>
 </div>
 
@@ -1628,6 +1671,19 @@ function escHtml(s) {
     .replace(/&/g, '&amp;').replace(/</g, '&lt;')
     .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
+
+async function comprobarActualizacion() {
+  try {
+    const respuesta = await fetch('/api/update', { cache: 'no-store' });
+    if (!respuesta.ok) return;
+    const { version } = await respuesta.json();
+    const aviso = document.getElementById('update-notice');
+    aviso.hidden = !version;
+    aviso.textContent = version ? `VIGIA ${version} disponible ↗` : '';
+  } catch { /* El aula funciona también sin conexión. */ }
+}
+comprobarActualizacion();
+setInterval(comprobarActualizacion, 3600000);
 
 // ── Configuración de rendimiento ──────────────────────────────────────────
 const _PRESETS = {{ stream_presets | tojson }};
@@ -2836,6 +2892,7 @@ function _areaContenido() {
 const _PZ_TOOLS = {
   mouse:  { key: 'm', icon: 'mouse-pointer-2', label: 'Ratón: controlar el equipo' },
   brush:  { key: 'p', icon: 'pen-line',        label: 'Pincel' },
+  eraser: { key: 'g', icon: 'eraser',          label: 'Goma de borrar' },
   marker: { key: 'h', icon: 'highlighter',     label: 'Rotulador (translúcido)' },
   line:   { key: 'l', icon: 'minus',           label: 'Línea' },
   arrow:  { key: 'a', icon: 'move-up-right',   label: 'Flecha' },
@@ -2877,6 +2934,7 @@ function _pzTrazar(ctx, it) {
   ctx.lineWidth = Math.max(1, it.size * k);
   ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   if (it.kind === 'stroke') {
+    if (it.erase) ctx.globalCompositeOperation = 'destination-out';
     const pts = it.pts.map(_pzPx);
     ctx.beginPath();
     ctx.moveTo(...pts[0]);
@@ -2960,10 +3018,11 @@ function _pzInicio(e) {
   if (tool === 'text') { _mostrarTextoPizarra(e, n); return; }
   if (tool === 'laser') { _pzLaserPunto(n); return; }
   const base = { id: _pzId(), color: _overlayColor, size: _overlaySize };
-  if (tool === 'brush' || tool === 'marker') {
+  if (tool === 'brush' || tool === 'marker' || tool === 'eraser') {
+    const factor = { brush: 1, marker: 3, eraser: 6 }[tool];
     _pzActual = { ...base, kind: 'stroke', pts: [n],
                   alpha: tool === 'marker' ? .35 : 1,
-                  size: tool === 'marker' ? _overlaySize * 3 : _overlaySize };
+                  erase: tool === 'eraser', size: _overlaySize * factor };
     _pzEnviarSegmento(n, n);
   } else {
     _pzActual = { ...base, kind: tool, n: [...n, ...n] };
@@ -3007,7 +3066,7 @@ function _pizarraFin(e) {
 function _pzEnviarSegmento(a, b) {
   const it = _pzActual;
   _emitOverlay({
-    type: 'overlay_draw', id: it.id, n: [...a, ...b],
+    type: it.erase ? 'overlay_erase' : 'overlay_draw', id: it.id, n: [...a, ...b],
     // x/y en píxeles: clientes anteriores que no conocen «n».
     x0: Math.round(a[0] * _liveOrigW), y0: Math.round(a[1] * _liveOrigH),
     x1: Math.round(b[0] * _liveOrigW), y1: Math.round(b[1] * _liveOrigH),
@@ -4186,6 +4245,7 @@ function _emitirInicioStream(cfg, w, h) {
   if (_shareSids) payload.sids = [..._shareSids];
   socket.emit('teacher_stream_start', payload);
   _shareStreamVivo = true;
+  if (punteroActivo) modoPuntero(true);
 }
 
 async function _bucleStreamVideo(w, h) {
@@ -4230,6 +4290,8 @@ function _volverAJpeg() {
   _pararStreamVideo();
   if (!_shareRunning || !_shareStream) return;
   _shareModo = 'jpeg';
+  _shareFrameCount = 0;
+  _shareUltimoJpeg = null;
   _shareVideo.srcObject = _shareStream;   // el camino JPEG dibuja desde aquí
   _shareVideo.play().catch(() => {});
   _loopCompartir();
@@ -4290,6 +4352,7 @@ function _loopCompartir() {
       const _sharePayload = { image: img, activa: true };
       if (_shareSids) _sharePayload.sids = [..._shareSids];
       socket.emit('teacher_screenshot', _sharePayload);
+      if (_shareFrameCount === 0 && punteroActivo) modoPuntero(true);
       _shareFrameCount++;
       if (_shareFrameCount <= 3 || _shareFrameCount % 100 === 0)
         console.log('[VIGIA] Frame #' + _shareFrameCount + ' enviado (' + Math.round(img.length/1024) + ' KB)');
@@ -4302,9 +4365,77 @@ function _loopCompartir() {
   _shareTimeout = setTimeout(() => { if (_shareRunning) requestAnimationFrame(_loopCompartir); }, 1000 / FPS_SHARE);
 }
 
+let punteroActivo = false;
+let ultimoPunto = 0;
+
+function vistaPuntero() {
+  if (!punteroActivo) return;
+  document.getElementById('live-badge').classList.add('pointing');
+  document.getElementById('live-target').textContent = 'Mueve el ratón sobre la imagen para señalar · Esc para salir';
+}
+socket.on('pointer_preview', vistaPuntero);
+
+function modoPuntero(activar) {
+  if (activar && !_sharing) return;
+  clearTimeout(ultimoPunto);
+  punteroActivo = activar;
+  document.getElementById('share-pointer').setAttribute('aria-pressed', String(activar));
+  const desktop = !_shareStream || _shareStream.getVideoTracks()[0]?.getSettings().displaySurface === 'monitor';
+  socket.emit('teacher_pointer_mode', { enabled: activar, desktop });
+  if (!activar) {
+    document.getElementById('pointer-ring').hidden = true;
+    document.getElementById('live-badge').classList.remove('pointing');
+    _actualizarBoton(_sharing);
+  } else if (desktop) {
+    document.getElementById('live-target').textContent = 'Puntero activo · Los alumnos ven dónde señalas';
+  } else {
+    vistaPuntero();
+  }
+}
+
+function moverPuntero(e) {
+  if (!punteroActivo || !document.getElementById('live-badge').classList.contains('pointing')) return;
+  const medio = e.currentTarget;
+  const r = medio.getBoundingClientRect();
+  const w = medio.videoWidth || medio.naturalWidth;
+  const h = medio.videoHeight || medio.naturalHeight;
+  const escala = Math.min(r.width / w, r.height / h);
+  const x = .5 + (e.clientX - r.left - r.width / 2) / (w * escala);
+  const y = .5 + (e.clientY - r.top - r.height / 2) / (h * escala);
+  const dentro = e.type === 'pointermove' && x >= 0 && x <= 1 && y >= 0 && y <= 1;
+  const ring = document.getElementById('pointer-ring');
+  ring.hidden = !dentro;
+  if (dentro) {
+    ring.style.left = e.clientX + 'px';
+    ring.style.top = e.clientY + 'px';
+  }
+  clearTimeout(ultimoPunto);
+  const point = dentro ? [x, y] : null;
+  const enviar = () => socket.emit('teacher_pointer_move', {point});
+  if (!dentro || performance.now() - ultimoEnvioPuntero >= 33) {
+    ultimoEnvioPuntero = performance.now();
+    enviar();
+  } else {
+    ultimoPunto = setTimeout(enviar, 33);
+  }
+}
+let ultimoEnvioPuntero = 0;
+for (const medio of document.querySelectorAll('#share-preview, #share-preview-video')) {
+  medio.addEventListener('pointermove', moverPuntero);
+  medio.addEventListener('pointerleave', moverPuntero);
+}
+window.addEventListener('keydown', e => {
+  if (punteroActivo && e.key === 'Escape') {
+    e.stopImmediatePropagation();
+    modoPuntero(false);
+  }
+}, true);
+
 function detenerCompartir() {
+  if (punteroActivo) modoPuntero(false);
   _sharing = false; _shareRunning = false;
   _shareSids = null;
+  _shareFrameCount = 0;
   _shareUltimoJpeg = null;   // la próxima sesión debe enviar su primer frame
   clearTimeout(_shareTimeout);
   const eraVideo = _shareModo === 'video';
@@ -5231,6 +5362,7 @@ function _actualizarPrompt(cwd) {
       </button>
     </div>
 
+    <div class="settings-grid">
     <div class="settings-section">
       <h4><i data-lucide="layout-grid" size="14"></i> Miniaturas del panel</h4>
       <p class="settings-hint">Las pantallas pequeñas de la cuadrícula. Más grandes y frecuentes se ven mejor, pero gastan más red.</p>
@@ -5317,7 +5449,7 @@ function _actualizarPrompt(cwd) {
       </div>
     </div>
 
-    <div class="settings-section">
+    <div class="settings-section settings-students">
       <h4><i data-lucide="users" size="14"></i> Alumnos</h4>
       <p class="settings-hint">Arrastra las tarjetas del panel para colocarlas como en el aula. El orden se guarda y se recupera al volver a abrir VIGIA.</p>
       <div class="settings-section-body">
@@ -5360,6 +5492,7 @@ function _actualizarPrompt(cwd) {
           </div>
         </div>
       </div>
+    </div>
     </div>
 
     <div id="settings-footer">

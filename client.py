@@ -1753,6 +1753,7 @@ def connect():
 
 @sio.event
 def disconnect(*_args):
+    on_teacher_pointer({})
     on_viewer_stop({})
 
 @sio.on('viewer_start')
@@ -1886,8 +1887,19 @@ def on_class_settings(data):
         # Lo aplica el hilo de Tk (check) sobre la ventana abierta, si la hay.
         _prof_encima = data['teacher_on_top']
 
+_teacher_point = None
+
+
+@sio.on('teacher_pointer')
+def on_teacher_pointer(data):
+    global _teacher_point
+    _teacher_point = data.get('point')
+
+
 @sio.on('teacher_screen')
 def on_teacher_screen(data):
+    if not data.get('activa'):
+        on_teacher_pointer({})
     _poner_profesor(data)
 
 @sio.on('teacher_stream_start')
@@ -1909,6 +1921,7 @@ def on_teacher_stream_chunk(data):
 
 @sio.on('teacher_stream_stop')
 def on_teacher_stream_stop(_data=None):
+    on_teacher_pointer({})
     if _AV_OK:
         _stream_put(('stop',))
     else:
@@ -2244,8 +2257,13 @@ class _VentanaProfesor:
         _ui_cabecera(self.top, 'Pantalla del profesor',
                      'El profesor está compartiendo su pantalla',
                      chip=('●  EN DIRECTO', _T.LIVE_TEXT, _T.LIVE_BG, _T.LIVE_BORDER))
-        self._label = tk.Label(self.top, bg=_T.SCREEN, text="Esperando imagen…",
-                               fg=_T.FAINT, font=_f(11))
+        self._label = tk.Canvas(self.top, bg=_T.SCREEN, highlightthickness=0, bd=0)
+        self._image_id = self._label.create_image(0, 0)
+        self._point = None
+        self._rings = [
+            self._label.create_oval(0, 0, 0, 0, outline=color, width=width, state='hidden')
+            for color, width in [('#40101b', 8), ('white', 6), ('#ff1744', 4)]
+        ]
         self._label.pack(expand=True, fill='both')
         self._foto = None
         self._img_raw = None   # PIL Image original sin redimensionar
@@ -2256,6 +2274,21 @@ class _VentanaProfesor:
         self._after_id = None  # ID del after de redibujado pendiente
         self.top.protocol("WM_DELETE_WINDOW", self.destruir)
         self.top.bind('<Configure>', self._on_resize)
+
+    def puntero(self, point, force=False):
+        if not self._foto or (not force and point == self._point) or not self.top.winfo_exists():
+            return
+        self._point = point
+        if point is None:
+            for ring in self._rings:
+                self._label.itemconfigure(ring, state='hidden')
+            return
+        x, y = self._label.coords(self._image_id)
+        x += (point[0] - 0.5) * self._foto.width()
+        y += (point[1] - 0.5) * self._foto.height()
+        for ring in self._rings:
+            self._label.coords(ring, x - 13, y - 13, x + 13, y + 13)
+            self._label.itemconfigure(ring, state='normal')
 
     def _on_resize(self, event):
         # Publicar el tamaño útil para que el descodificador de vídeo escale
@@ -2283,7 +2316,9 @@ class _VentanaProfesor:
                            max(1, int(img.height * escala)))
                 img = img.resize(destino, Image.BILINEAR, reducing_gap=2.0)
             self._foto = ImageTk.PhotoImage(img)
-            self._label.config(image=self._foto, text='')
+            self._label.coords(self._image_id, w // 2, h // 2)
+            self._label.itemconfigure(self._image_id, image=self._foto)
+            self.puntero(_teacher_point, force=True)
         except: pass
 
     def actualizar_pil(self, img):
@@ -3220,11 +3255,13 @@ class _VentanaPizarra:
                 x, y = float(n[0]) * W, float(n[1]) * H
                 pid = c.create_oval(x - 7, y - 7, x + 7, y + 7, fill='#ff2d55', outline='')
                 c.after(700, lambda: c.delete(pid))
-            elif tipo == 'overlay_draw':
+            elif tipo in ('overlay_draw', 'overlay_erase'):
                 if n and len(n) >= 4:
                     x0, y0, x1, y1 = n[0] * W, n[1] * H, n[2] * W, n[3] * H
                 else:
                     x0, y0, x1, y1 = (float(d.get(k, 0)) for k in ('x0', 'y0', 'x1', 'y1'))
+                if tipo == 'overlay_erase':
+                    color = self._transparent
                 # Tk no tiene transparencia por elemento: el rotulador se
                 # simula con un punteado.
                 extra = {'stipple': 'gray50'} if float(d.get('alpha', 1) or 1) < 1 else {}
@@ -3285,6 +3322,7 @@ def ejecutar_interfaz():
                     _prof_destino[0] = _prof_destino[1] = 0
             if v_prof:
                 v_prof.fijar_encima(_prof_encima)
+                v_prof.puntero(_teacher_point)
             while not _cola_bloqueo.empty():
                 if _cola_bloqueo.get_nowait():
                     if not v_bloq:

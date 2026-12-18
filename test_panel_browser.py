@@ -66,6 +66,8 @@ def main():
                     headless=True, args=['--no-sandbox'])
                 page = browser.new_page(viewport={'width': 1440, 'height': 900})
                 other = browser.new_page(viewport={'width': 1440, 'height': 900})
+                page.route('**/api/update', lambda route: route.fulfill(json={'version': '2.0.0'}))
+                other.route('**/api/update', lambda route: route.fulfill(json={'version': None}))
                 for pg in (page, other):
                     pg.on('pageerror', lambda error: errors.append(str(error)))
                     pg.goto(url, wait_until='networkidle')
@@ -73,6 +75,8 @@ def main():
                 assert page.evaluate('document.documentElement.dataset.theme') == 'dark'
                 assert page.get_attribute('#sidebar [data-theme-choice="dark"]', 'aria-pressed') == 'true'
 
+                assert '2.0.0' in page.inner_text('#update-notice')
+                assert not other.is_visible('#update-notice')
                 # Tema claro desde la barra lateral: se aplica, llega al otro
                 # panel abierto y se guarda en el servidor.
                 page.click('#sidebar [data-theme-choice="light"]')
@@ -91,6 +95,15 @@ def main():
                 assert page.get_attribute('[data-density="l"]', 'aria-pressed') == 'true'
                 # Configuración ofrece el mismo selector y vuelve a oscuro.
                 page.evaluate('abrirSettings()')
+                for width, columns in [(390, 1), (1024, 2), (1440, 3)]:
+                    page.set_viewport_size({'width': width, 'height': 900})
+                    assert page.evaluate("""cols => {
+                        const box = document.querySelector('#settings-box');
+                        const grid = document.querySelector('.settings-grid');
+                        return box.offsetWidth === innerWidth && box.offsetHeight === innerHeight &&
+                            box.scrollWidth <= box.clientWidth &&
+                            getComputedStyle(grid).gridTemplateColumns.split(' ').length === cols;
+                    }""", columns), width
                 page.click('#settings-box [data-theme-choice="dark"]')
                 page.evaluate('cerrarSettings()')
                 assert page.evaluate('document.documentElement.dataset.theme') == 'dark'
