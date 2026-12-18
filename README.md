@@ -73,7 +73,7 @@
 
 > Para actualizar hay que instalar los **dos** paquetes: el servidor en el equipo del profesor y el cliente en cada alumno (el chat, la pizarra, el ratón preciso y las ventanas nuevas necesitan el cliente nuevo).
 >
-> Los instaladores de Windows actualizados se distribuyen en [GitHub Releases](https://github.com/arnauj/vigia/releases). Las copias de `dist/installers` en el repositorio corresponden a la versión 1.2.5.
+> Los instaladores de Windows actualizados se distribuyen en [GitHub Releases](https://github.com/arnauj/vigia/releases). Las copias de `dist/installers` en el repositorio corresponden a la versión 1.2.6.
 
 ## ¿Qué es VIGIA?
 
