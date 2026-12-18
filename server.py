@@ -1526,39 +1526,73 @@ def _stop_pointer(sid):
         _send_pointer(state, None)
 
 
-def _desktop_pointer_loop(sid, state, capture):
-    cursor = None
+def _pointer_monitor(wayland, width, height):
+    if wayland:
+        monitors = screen_capture.wayland_monitors()
+    else:
+        import mss
+        with mss.mss() as sct:
+            monitors = sct.monitors[1:]
+    if len(monitors) == 1:
+        return monitors[0]
+    # El navegador puede reducir la imagen. Solo inferir la pantalla si
+    # la proporción identifica un monitor de forma inequívoca.
+    if width and height:
+        matches = [m for m in monitors
+                   if abs(m['width'] / m['height'] - width / height) < .005]
+        if len(matches) == 1:
+            return matches[0]
+    return None
+
+
+def _desktop_pointer_loop(sid, state, capture, source):
+    cursor = clicks = None
     try:
         wayland = screen_capture.is_wayland()
+        window_id = None
+        area = None
         if not capture:
-            # getDisplayMedia no identifica la pantalla: con varias, usar
-            # la vista previa para no señalar en el monitor equivocado.
-            if wayland:
-                monitors = screen_capture.wayland_monitors()
+            surface = source.get('surface')
+            if surface == 'window' and not wayland:
+                window_id = str(source.get('windowId', ''))
+                if not window_id.isdecimal() or not int(window_id):
+                    return
+            elif surface == 'monitor' or source.get('desktop'):
+                area = _pointer_monitor(wayland, source.get('width'), source.get('height'))
+                if not area:
+                    return
             else:
-                import mss
-                with mss.mss() as sct:
-                    monitors = sct.monitors[1:]
-            if len(monitors) != 1:
                 return
-            area = monitors[0]
-        if not wayland:
-            cursor = platform_utils.desktop_pointer()
+        if wayland:
+            clicks = kwin_info.clics()
         else:
-            # KWin proporciona la posición, pero no el estado de los botones.
-            socketio.emit('pointer_position_only', {}, to=sid)
-        last, sent = None, 0
+            cursor = platform_utils.desktop_pointer()
+        last, sent, refreshed = None, 0, 0
         pressed = False
         while _pointers.get(sid) is state:
+            now = time.monotonic()
             if capture:
                 if not capture['running']:
                     return
                 area = capture.get('area')
-            if not area:
+                if not area and 'area' not in capture:
+                    socketio.sleep(.05)
+                    continue
+            elif window_id and now - refreshed >= .15:
+                area = _get_window_region(window_id)
+                refreshed = now
+            if not area or not area['width'] or not area['height']:
                 return
             click = False
             if wayland:
-                pos = (kwin_info.consultar(max_age=0.03, timeout=1) or {}).get('cursor')
+                if clicks:
+                    try:
+                        click = next(clicks)
+                    except (RuntimeError, OSError, StopIteration) as exc:
+                        print(f'[VIGIA] {exc}')
+                        clicks = None
+                        socketio.emit('pointer_clicks_unavailable', {}, to=sid)
+                pos = (kwin_info.consultar(max_age=0 if click else .03, timeout=1) or {}).get('cursor')
                 if not pos:
                     return
             else:
@@ -1568,23 +1602,22 @@ def _desktop_pointer_loop(sid, state, capture):
             x = (pos[0] - area['left']) / area['width']
             y = (pos[1] - area['top']) / area['height']
             point = [x, y] if 0 <= x < 1 and 0 <= y < 1 else None
-            now = time.monotonic()
-            # Detectar pulsaciones cortas sin aumentar la tasa de envío de posiciones.
             click = click and point is not None
             changed = point != last and now - sent >= 0.03
             if _pointers.get(sid) is state and (click or changed or now - sent >= 1):
                 _send_pointer(state, point, click)
                 last, sent = point, now
-            socketio.sleep(0.05 if wayland else 0.008)
+            socketio.sleep(.032 if wayland else .008)
     except Exception as exc:
         print(f'[VIGIA] Puntero de escritorio no disponible: {exc}')
     finally:
         if cursor:
             cursor.close()
+        if clicks:
+            clicks.close()
         if _pointers.get(sid) is state:
-            _send_pointer(state, None)
-            state['manual'] = True
-            socketio.emit('pointer_preview', {}, to=sid)
+            _stop_pointer(sid)
+            socketio.emit('pointer_unavailable', {}, to=sid)
 
 
 @socketio.on('teacher_pointer_mode')
@@ -1596,7 +1629,6 @@ def on_pointer_mode(data):
     if not data.get('enabled'):
         return
     capture = _teacher_capture if _teacher_capture['running'] and _teacher_capture['sid'] == sid else None
-    manual = not data.get('desktop') or request.remote_addr not in ('127.0.0.1', '::1')
     if capture:
         targets = capture['sids']
     elif _teacher_stream['active'] and _teacher_stream['sid'] == sid:
@@ -1605,23 +1637,12 @@ def on_pointer_mode(data):
         targets = _jpeg_shares[sid]
     else:
         return
-    state = {'sids': targets, 'manual': manual}
-    _pointers[sid] = state
-    if not manual:
-        socketio.start_background_task(_desktop_pointer_loop, sid, state, capture)
-    elif data.get('desktop'):
-        emit('pointer_preview', {})
-
-
-@socketio.on('teacher_pointer_move')
-def on_pointer_move(data):
-    state = _pointers.get(request.sid)
-    if not state or not state['manual']:
+    if request.remote_addr not in ('127.0.0.1', '::1'):
+        emit('pointer_unavailable', {})
         return
-    point = data.get('point')
-    if point is None or (isinstance(point, list) and len(point) == 2 and
-                         all(isinstance(v, (int, float)) and 0 <= v <= 1 for v in point)):
-        _send_pointer(state, point, point is not None and data.get('click') is True)
+    state = {'sids': targets}
+    _pointers[sid] = state
+    socketio.start_background_task(_desktop_pointer_loop, sid, state, capture, data)
 
 
 @socketio.on('start_teacher_capture')

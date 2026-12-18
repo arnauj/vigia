@@ -161,6 +161,11 @@ kwin_info.py ──────────────────────�
   id), tapada(datos, id). Fuera de KDE (XDG_CURRENT_DESKTOP) o sin python3-gi
   devuelve None y todo sigue con kscreen-doctor/xrandr y sin ventanas.
   Prueba manual en el equipo: `python3 kwin_info.py` (o `--activar ID`).
+  PUNTERO (modo «Puntero» al compartir): sin pantalla aparte ni opción extra.
+  En Wayland los clics salen de kwin_info.clics() (`--clics`: activa el efecto
+  «mouseclick» de KWin y avisa cuando aparece en activeEffects; al terminar
+  restaura su estado). X11/Windows: platform_utils.desktop_pointer() (botón 1).
+  Si la fuente no tiene geometría conocida → pointer_unavailable y se apaga.
 
 pipewire_capture.py ─────────────────────────────────────────────────
   Captura fluida en Wayland vía PipeWire + xdg-desktop-portal ScreenCast

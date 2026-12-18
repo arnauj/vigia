@@ -367,7 +367,92 @@ def _servir():
     return 0
 
 
+def _seguir_clics():
+    """El efecto nativo de KWin recibe clics sin capturar el teclado ni
+    interceptar el ratón. Restaurar el estado inicial incluso si Flask muere
+    y se cierra la tubería. No se modifica la configuración de Plasma."""
+    from gi.repository import Gio, GLib
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    iface = 'org.kde.kwin.Effects'
+
+    def effect(method):
+        return _llamar_kwin(bus, '/Effects', iface, method,
+                            GLib.Variant('(s)', ('mouseclick',))).unpack()
+
+    def enabled():
+        return 'enabled: true' in effect('supportInformation')[0].splitlines()
+
+    def toggle():
+        bus.call_sync('org.kde.kglobalaccel', '/component/kwin',
+                      'org.kde.kglobalaccel.Component', 'invokeShortcut',
+                      GLib.Variant('(s)', ('ToggleMouseClick',)), None,
+                      Gio.DBusCallFlags.NONE, 1500, None)
+
+    loaded_here = activated_here = False
+    try:
+        if not effect('isEffectLoaded')[0]:
+            loaded_here = effect('loadEffect')[0]
+            if not loaded_here:
+                return
+        if not enabled():
+            toggle()
+            activated_here = True
+            for _ in range(20):
+                if enabled():
+                    break
+                time.sleep(.025)
+            else:
+                return
+        print('ready', flush=True)
+        active = False
+        while not select.select([sys.stdin], [], [], .025)[0]:
+            names = _llamar_kwin(bus, '/Effects', 'org.freedesktop.DBus.Properties',
+                                 'Get', GLib.Variant('(ss)', (iface, 'activeEffects'))).unpack()[0]
+            if 'mouseclick' in names and not active:
+                print('click', flush=True)
+            active = 'mouseclick' in names
+    finally:
+        if loaded_here:
+            effect('unloadEffect')
+        elif activated_here and enabled():
+            toggle()
+
+
+_click_lock = threading.Lock()
+
+
+def clics():
+    """Lee los pulsos de KWin mientras el panel mantiene activo el puntero."""
+    # Al cambiar la resolución se reinicia el envío. Esperar a que el proceso
+    # anterior haya restaurado el efecto antes de consultar su estado.
+    if not _click_lock.acquire(timeout=1):
+        raise RuntimeError('El efecto de clics ya está en uso')
+    try:
+        yield from _leer_clics()
+    finally:
+        _click_lock.release()
+
+
+def _leer_clics():
+    with subprocess.Popen([sys.executable, os.path.abspath(__file__), '--clics'],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          bufsize=0) as proc:
+        try:
+            if not select.select([proc.stdout], [], [], 3)[0] or proc.stdout.readline() != b'ready\n':
+                raise RuntimeError('KWin no ofrece la animación de clics')
+            while True:
+                ready = select.select([proc.stdout], [], [], 0)[0]
+                if ready and proc.stdout.readline() != b'click\n':
+                    raise RuntimeError('Se interrumpió el efecto de clics de KWin')
+                yield bool(ready)
+        finally:
+            proc.stdin.close()
+
+
 def _main(argv):
+    if argv[:1] == ['--clics']:
+        _seguir_clics()
+        return 0
     if argv[:1] == ['--servir']:
         return _servir()
     activar_id = argv[1] if len(argv) >= 2 and argv[0] == '--activar' else None

@@ -173,7 +173,11 @@ def main():
                         canvas.width = 640; canvas.height = 360;
                         const ctx = canvas.getContext('2d');
                         ctx.fillStyle = 'blue'; ctx.fillRect(0, 0, 640, 360);
-                        return canvas.captureStream(10);
+                        const stream = canvas.captureStream(10);
+                        const track = stream.getVideoTracks()[0];
+                        const getSettings = track.getSettings.bind(track);
+                        track.getSettings = () => ({...getSettings(), displaySurface: 'monitor'});
+                        return stream;
                     };
                 }''')
                 page.click('#btn-compartir')
@@ -181,24 +185,31 @@ def main():
                 for _, frames in students:
                     assert frames.get(timeout=5)['activa']
                 page.wait_for_function('_shareRunning')
-                page.click('#share-pointer')
-                page.wait_for_selector('#live-badge.pointing')
-                preview = page.locator('#share-preview-video').bounding_box()
-                page.mouse.move(preview['x'] + preview['width']/2, preview['y'] + preview['height']/2)
-                for events in pointers:
-                    point = events.get(timeout=5)['point']
-                    assert all(abs(n - .5) < .01 for n in point), point
-                page.mouse.down()
-                page.mouse.up()
-                assert page.is_visible('.pointer-wave')
-                for events in pointers:
-                    click = events.get(timeout=5)
-                    assert click['click'] and all(abs(n - .5) < .01 for n in click['point'])
-                page.wait_for_selector('.pointer-wave', state='detached', timeout=2000)
-                page.keyboard.press('Escape')
-                assert page.evaluate('_sharing && !punteroActivo')
-                for events in pointers:
-                    assert events.get(timeout=5)['point'] is None
+                original = page.locator('#share-preview-video').bounding_box()
+                monitor = dict(left=-640, top=0, width=640, height=360)
+                with patch.object(server, '_pointer_monitor', return_value=monitor), \
+                     patch.object(server.platform_utils, 'desktop_pointer', cursor):
+                    page.click('#share-pointer')
+                    for events in pointers:
+                        assert events.get(timeout=5) == {'point': [.25, .5], 'click': False}
+                        assert events.get(timeout=5) == {'point': [.25, .5], 'click': True}
+                    assert not page.locator('#pointer-manual, #live-badge.pointing').count()
+                    preview = page.locator('#share-preview-video').bounding_box()
+                    assert preview['width'] == original['width'] and preview['height'] == original['height']
+                    page.keyboard.press('Escape')
+                    assert page.evaluate('_sharing && !punteroActivo')
+                    for events in pointers:
+                        assert events.get(timeout=5)['point'] is None
+
+                # Una fuente sin geometría nunca abre una segunda pantalla.
+                with patch.object(server, '_pointer_monitor', return_value=None):
+                    page.click('#share-pointer')
+                    page.wait_for_function('!punteroActivo')
+                    assert page.evaluate('_sharing')
+                    assert not page.is_visible('#screen-overlay')
+                    assert not page.locator('#live-badge.pointing').count()
+                    for events in pointers:
+                        assert events.get(timeout=5)['point'] is None
                 page.click('#btn-compartir')
                 for _, frames in students:
                     assert frames.get(timeout=5)['activa'] is False

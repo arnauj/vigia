@@ -159,6 +159,39 @@ class TestServerStreaming(unittest.TestCase):
         self.assertEqual(self.events(dashboard, 'config_update'), [PRESETS['light']])
         self.assertEqual(self.start()['config'], PRESETS['light'])
 
+    def test_wayland_click_follows_shared_monitor_and_stops_with_pointer(self):
+        state = {'sids': [self.sid]}
+        capture = {'running': True, 'area': {'left': -800, 'top': 100, 'width': 800, 'height': 600}}
+        self.server._pointers['teacher'] = state
+
+        def pulses():
+            yield False
+            yield True
+
+        clicks = pulses()
+        with patch.object(self.server.screen_capture, 'is_wayland', return_value=True), \
+             patch.object(self.server.kwin_info, 'clics', return_value=clicks), \
+             patch.object(self.server.kwin_info, 'consultar', return_value={'cursor': [-600, 400]}), \
+             patch.object(self.server.socketio, 'sleep') as sleep:
+            def stop_after_click(_delay):
+                if sleep.call_count == 2:
+                    self.server._stop_pointer('teacher')
+            sleep.side_effect = stop_after_click
+            self.server._desktop_pointer_loop('teacher', state, capture, {})
+        self.assertEqual(self.events(self.student, 'teacher_pointer'), [
+            {'point': [.25, .5], 'click': False},
+            {'point': [.25, .5], 'click': True},
+            {'point': None, 'click': False},
+        ])
+        self.assertIsNone(clicks.gi_frame)
+
+    def test_browser_monitor_must_be_unambiguous(self):
+        displays = [dict(width=1920, height=1080), dict(width=1200, height=1920)]
+        with patch.object(self.server.screen_capture, 'wayland_monitors', return_value=displays):
+            self.assertEqual(self.server._pointer_monitor(True, 1600, 900), displays[0])
+            displays.append(dict(width=2560, height=1440))
+            self.assertIsNone(self.server._pointer_monitor(True, 1600, 900))
+
     def test_teacher_window_on_top_is_off_by_default_and_reaches_everyone(self):
         with tempfile.TemporaryDirectory() as tmp, \
              patch.object(self.server, '_CLASS_SETTINGS_FILE', os.path.join(tmp, 'aula.json')), \

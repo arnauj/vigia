@@ -280,34 +280,6 @@
     .live-stop:hover { background: var(--red-soft); }
     #share-pointer[aria-pressed="true"] { background: var(--red); color: white; }
     #share-pointer + .live-stop { margin-left: 0; }
-    #live-badge.pointing {
-      position: fixed; inset: 0; z-index: 980; background: var(--card-bg);
-      align-content: flex-start;
-    }
-    #live-badge.pointing :is(#share-preview, #share-preview-video).show {
-      order: 1; width: 100%; height: calc(100dvh - 100px);
-      border: 0; cursor: none; touch-action: none;
-    }
-    #pointer-ring {
-      position: fixed; pointer-events: none; transform: translate(-50%, -50%);
-      box-sizing: border-box; width: 27px; height: 27px; border-radius: 50%;
-      border: 3px solid #ff2058;
-      background: radial-gradient(circle, #ff2058 2.5px, white 3px 4px, transparent 4.5px);
-      box-shadow: 0 0 0 1.5px white, 0 0 0 2.5px #36072590, 0 0 10px #ff205888, inset 0 0 0 1px white;
-    }
-    .pointer-wave {
-      position: fixed; pointer-events: none; transform: translate(-50%, -50%);
-      box-sizing: border-box; border-radius: 50%; border: 4px solid #ff2058;
-      box-shadow: 0 0 0 1.5px white;
-      animation: pointer-wave .67s ease-out forwards;
-    }
-    @keyframes pointer-wave {
-      from { width: 30px; height: 30px; opacity: 1; }
-      to { width: 104px; height: 104px; border-width: 1px; opacity: 0; }
-    }
-    #pointer-manual[hidden] { display: none; }
-    #pointer-manual { margin-left: 0; }
-
     #topbar {
       display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px;
       padding: 20px 24px 16px;
@@ -1589,11 +1561,8 @@
   <span id="live-target">Compartiendo tu pantalla con toda la clase</span>
   <img id="share-preview" alt="Previsualización" title="Lo que ven los alumnos" />
   <video id="share-preview-video" muted autoplay playsinline title="Lo que ven los alumnos"></video>
-  <button type="button" class="live-stop" id="pointer-manual" hidden
-          onclick="modoPuntero(true, true)">Señalar con clics en la vista previa</button>
-  <span id="pointer-ring" hidden></span>
   <button type="button" class="live-stop" id="share-pointer" aria-pressed="false"
-          onclick="modoPuntero(!punteroActivo)" title="Señalar a los alumnos sin dibujar">
+          onclick="modoPuntero(!punteroActivo)" title="Señala con el ratón y haz clic para marcar con una onda">
     <i data-lucide="locate-fixed"></i> Puntero
   </button>
   <button type="button" class="live-stop" onclick="detenerCompartir()"><i data-lucide="square"></i> Detener</button>
@@ -4466,80 +4435,33 @@ function _loopCompartir() {
 }
 
 let punteroActivo = false;
-let ultimoPunto = 0;
-
-function vistaPuntero() {
-  if (!punteroActivo) return;
-  document.getElementById('live-badge').classList.add('pointing');
-  document.getElementById('live-target').textContent = 'Haz clic para marcar con una onda · Esc para salir';
-}
-socket.on('pointer_preview', vistaPuntero);
-
-socket.on('pointer_position_only', () => {
-  if (punteroActivo) document.getElementById('pointer-manual').hidden = false;
-});
-
-function modoPuntero(activar, manual = false) {
+function modoPuntero(activar) {
   if (activar && !_sharing) return;
-  clearTimeout(ultimoPunto);
   punteroActivo = activar;
   document.getElementById('share-pointer').setAttribute('aria-pressed', String(activar));
-  document.getElementById('pointer-manual').hidden = true;
-  const desktop = !manual && (!_shareStream || _shareStream.getVideoTracks()[0]?.getSettings().displaySurface === 'monitor');
-  socket.emit('teacher_pointer_mode', { enabled: activar, desktop });
-  if (!activar) {
-    document.getElementById('pointer-ring').hidden = true;
-    document.querySelectorAll('.pointer-wave').forEach(w => w.remove());
-    document.getElementById('live-badge').classList.remove('pointing');
-    _actualizarBoton(_sharing);
-  } else if (desktop) {
-    document.getElementById('live-target').textContent = 'Puntero activo · Los alumnos ven dónde señalas';
+  const track = _shareStream?.getVideoTracks()[0];
+  const settings = track?.getSettings();
+  const windowId = track?.label.match(/^window:(\d+):/)?.[1];
+  socket.emit('teacher_pointer_mode', {
+    enabled: activar, surface: settings?.displaySurface, windowId,
+    width: settings?.width, height: settings?.height
+  });
+  if (activar) {
+    document.getElementById('live-target').textContent = 'Puntero activo · Haz clic para marcar con una onda';
   } else {
-    vistaPuntero();
+    _actualizarBoton(_sharing);
   }
 }
 
-function moverPuntero(e) {
-  if (!punteroActivo || !document.getElementById('live-badge').classList.contains('pointing')) return;
-  const medio = e.currentTarget;
-  const r = medio.getBoundingClientRect();
-  const w = medio.videoWidth || medio.naturalWidth;
-  const h = medio.videoHeight || medio.naturalHeight;
-  const escala = Math.min(r.width / w, r.height / h);
-  const x = .5 + (e.clientX - r.left - r.width / 2) / (w * escala);
-  const y = .5 + (e.clientY - r.top - r.height / 2) / (h * escala);
-  const click = e.type === 'pointerdown' && e.button === 0;
-  const dentro = e.type !== 'pointerleave' && x >= 0 && x <= 1 && y >= 0 && y <= 1;
-  const ring = document.getElementById('pointer-ring');
-  ring.hidden = !dentro;
-  if (dentro) {
-    ring.style.left = e.clientX + 'px';
-    ring.style.top = e.clientY + 'px';
-  }
-  clearTimeout(ultimoPunto);
-  const point = dentro ? [x, y] : null;
-  if (click && dentro) {
-    const wave = document.createElement('span');
-    wave.className = 'pointer-wave';
-    wave.style.left = ring.style.left;
-    wave.style.top = ring.style.top;
-    wave.addEventListener('animationend', () => wave.remove(), {once: true});
-    ring.before(wave);
-  }
-  const enviar = () => socket.emit('teacher_pointer_move', {point, click});
-  if (click || !dentro || performance.now() - ultimoEnvioPuntero >= 33) {
-    ultimoEnvioPuntero = performance.now();
-    enviar();
-  } else {
-    ultimoPunto = setTimeout(enviar, 33);
-  }
-}
-let ultimoEnvioPuntero = 0;
-for (const medio of document.querySelectorAll('#share-preview, #share-preview-video')) {
-  medio.addEventListener('pointerdown', moverPuntero);
-  medio.addEventListener('pointermove', moverPuntero);
-  medio.addEventListener('pointerleave', moverPuntero);
-}
+socket.on('pointer_unavailable', () => {
+  if (!punteroActivo) return;
+  modoPuntero(false);
+  toast('No se pudo localizar el puntero en esta fuente. Comparte el monitor o una ventana desde VIGIA.');
+});
+socket.on('pointer_clicks_unavailable', () => {
+  if (punteroActivo) toast('El escritorio permite mostrar el puntero, pero no ha comunicado los clics.');
+});
+
 window.addEventListener('keydown', e => {
   if (punteroActivo && e.key === 'Escape') {
     e.stopImmediatePropagation();
