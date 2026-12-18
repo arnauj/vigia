@@ -11,6 +11,8 @@
 
 ## Descargas
 
+> **Red del aula.** VIGIA no autentica al profesor antes de conceder acceso al panel y a las funciones de control. Usa únicamente una red aislada con equipos de confianza y evita exponer el servicio a Internet.
+
 <div align="center">
 
 ### Windows
@@ -65,7 +67,7 @@
 
 > Para actualizar hay que instalar los **dos** paquetes: el servidor en el equipo del profesor y el cliente en cada alumno (el chat, la pizarra, el ratón preciso y las ventanas nuevas necesitan el cliente nuevo).
 >
-> Los instaladores de Windows actualizados se distribuyen en [GitHub Releases](https://github.com/arnauj/vigia/releases). Los archivos de `dist/installers` en el repositorio son de la versión 1.2.1.
+> Los instaladores de Windows actualizados se distribuyen en [GitHub Releases](https://github.com/arnauj/vigia/releases). Las copias de `dist/installers` en el repositorio corresponden a la versión 1.2.5.
 
 ## ¿Qué es VIGIA?
 
@@ -467,7 +469,13 @@ vigia/
 
 ---
 
+## Comprobar el directo
+
+Con Chrome, Playwright, aiortc y las dependencias del servidor y el cliente instaladas, ejecuta `python3 test_streaming_browser.py`. La prueba usa una pantalla sintética local. Mide los FPS y el tiempo desde una tecla simulada hasta el cambio de color en el vídeo. También detiene la reproducción para comprobar la recuperación por JPEG y cierra la vista durante un arrastre.
+
 ## Generar los paquetes
+
+El flujo de GitHub Actions publica en Releases los dos instaladores de Windows y los dos paquetes de Linux cuando el último commit enviado a `master` incluye `[release]` y pasan las pruebas y compilaciones. Actualiza primero `vigia_version.py` y los enlaces de descarga de esta página.
 
 ### Linux (.deb)
 

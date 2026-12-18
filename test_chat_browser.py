@@ -72,7 +72,8 @@ def main():
                     executable_path=os.environ.get('VIGIA_TEST_CHROME') or
                     shutil.which('google-chrome') or shutil.which('chromium'),
                     headless=True, args=['--no-sandbox'])
-                page = browser.new_page(viewport={'width': 1440, 'height': 900})
+                # Dejar espacio al arrastre para que Ana no tape la tarjeta de Luis.
+                page = browser.new_page(viewport={'width': 1440, 'height': 1200})
                 page.on('pageerror', lambda error: errors.append(str(error)))
                 page.goto(url, wait_until='networkidle')
                 page.wait_for_function('Object.keys(students).length === 2 && socket.connected')

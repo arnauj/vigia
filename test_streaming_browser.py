@@ -3,7 +3,7 @@
 Requiere las dependencias de servidor/cliente, aiortc, numpy y playwright.
 Ejecutar: python3 test_streaming_browser.py
 VIGIA_TEST_CHROME permite indicar el ejecutable de Chrome/Chromium.
-Registra FPS medidos; su valor depende del equipo que ejecuta la prueba.
+Registra FPS y latencia de entrada a imagen. Ambos dependen del equipo.
 No captura el escritorio ni inyecta entrada física.
 """
 
@@ -29,6 +29,8 @@ def main():
     from playwright.sync_api import sync_playwright
     logging.getLogger('werkzeug').setLevel(logging.ERROR)
 
+    marker = threading.Event()
+
     class SyntheticCapture:
         name='synthetic'
         def __init__(self):
@@ -41,6 +43,7 @@ def main():
             arr=self.base.copy()
             x=int(time.monotonic()*200)%1700
             arr[250:450,x:x+180,:3]=255
+            arr[:100,:100,:3]=255 if marker.is_set() else 0
             return arr.tobytes(),1920,1080,1920*4
         def grab(self, max_age=0):
             data,w,h,stride=self.grab_raw()
@@ -50,7 +53,11 @@ def main():
     client.screen_capture.create_capturer=lambda **kw:SyntheticCapture()
     inputs=[]
     client.INPUT_OK=True
-    client._procesar_input=lambda data: inputs.append(data)
+    def simulate_input(data):
+        inputs.append(data)
+        if data.get('type') == 'keypress':
+            (marker.set if data['key'] == 'up' else marker.clear)()
+    client._procesar_input=simulate_input
     probe=socket.socket(); probe.bind(('127.0.0.1',0)); port=probe.getsockname()[1]; probe.close()
     url=f'http://127.0.0.1:{port}'
     threading.Thread(target=lambda: server.socketio.run(server.app,host='127.0.0.1',port=port,allow_unsafe_werkzeug=True,use_reloader=False),daemon=True).start()
@@ -88,6 +95,34 @@ def main():
                 assert client._stream_cfg['webrtc_bitrate']==client.PRESETS[profile]['webrtc_bitrate']
             if mode=='control':
                 page.wait_for_function('_dc_kbd?.readyState === "open"')
+                # Ida y vuelta local desde la tecla hasta el fotograma que
+                # muestra el cambio. Sin inyección de eventos en el escritorio.
+                timings = page.evaluate('''async () => {
+                    const vid = document.getElementById('liveview-video');
+                    const canvas = document.createElement('canvas');
+                    canvas.width = canvas.height = 1;
+                    const ctx = canvas.getContext('2d', {willReadFrequently:true});
+                    const samples = [];
+                    for (let i=0; i<10; i++) {
+                        const white = i % 2 === 0;
+                        const start = performance.now();
+                        _enviarInput({sid:_liveviewSid,type:'keypress',key:white?'up':'down'});
+                        await new Promise((resolve,reject) => {
+                            const timer = setTimeout(()=>reject(Error('Sin respuesta visual')),3000);
+                            function sample() {
+                                ctx.drawImage(vid,25,25,1,1,0,0,1,1);
+                                if ((ctx.getImageData(0,0,1,1).data[0]>128) === white) {
+                                    clearTimeout(timer);
+                                    samples.push(Math.round(performance.now()-start));
+                                    resolve();
+                                } else vid.requestVideoFrameCallback(sample);
+                            }
+                            vid.requestVideoFrameCallback(sample);
+                        });
+                    }
+                    return samples;
+                }''')
+                print('Entrada a vídeo sintético (ms)', timings)
                 page.evaluate('''()=>{_enviarInput({sid:_liveviewSid,type:'mousedown',button:'left',x:200,y:250});
                   _enviarInput({sid:_liveviewSid,type:'mouseup',button:'left',x:200,y:250});}''')
                 page.wait_for_timeout(200)
@@ -97,13 +132,19 @@ def main():
                 assert page.locator('#settings-overlay').evaluate('(el)=>getComputedStyle(el).zIndex') == '950'
                 page.keyboard.press('Escape')
                 assert page.evaluate('_liveviewSid !== null'), 'Escape en configuración cierra el control'
-                page.evaluate('_fallbackJPEG("prueba de recuperación")')
+                # Detener la presentación sin cerrar ICE debe activar el watchdog.
+                page.evaluate('document.getElementById("liveview-video").pause()')
                 page.wait_for_function('document.getElementById("liveview-img").src.startsWith("blob:") && !_webrtcActivo')
                 page.wait_for_timeout(300)
                 assert not client._webrtc_activo and client._en_observacion
+                page.evaluate("_enviarInput({sid:_liveviewSid,type:'mousedown',button:'left',x:200,y:250})")
+                page.wait_for_timeout(200)
+                assert inputs[-1]['type']=='mousedown'
             page.evaluate('cerrarLiveView()')
             page.wait_for_timeout(200)
             assert not client._en_observacion
+            if mode == 'control':
+                assert inputs[-1]['type']=='mouseup', 'Arrastre atascado al cerrar el control'
         page.evaluate('(sid)=>{abrirLiveView(sid,"control");cerrarLiveView();abrirLiveView(sid,"view");}',sid)
         page.wait_for_function('_webrtcActivo', timeout=15000)
         page.wait_for_timeout(300)

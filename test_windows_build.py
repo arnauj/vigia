@@ -1,5 +1,7 @@
 """Prueba de los binarios Windows en un runner aislado de GitHub Actions."""
 import json
+import os
+import sys
 from pathlib import Path
 import subprocess
 import threading
@@ -12,9 +14,18 @@ from vigia_version import VERSION
 def main():
     import socketio
 
+    install = '--install' in sys.argv
     root = Path('dist/windows')
-    assert (root / 'vigia-launcher/vigia-launcher.exe').is_file()
-    url = 'http://127.0.0.1:51325'
+    if install and (os.getenv('GITHUB_ACTIONS') != 'true' or os.getenv('RUNNER_OS') != 'Windows'):
+        raise RuntimeError('La prueba de instalación requiere un runner Windows desechable')
+    port = '5000' if install else '51325'
+    url = 'http://127.0.0.1:' + port
+
+    def setup(role):
+        subprocess.run([Path('dist/installers') / f'vigia-{role}-setup.exe',
+                        '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART',
+                        '/SERVERIP=127.0.0.1'], check=True, timeout=120)
+
     panel = socketio.Client(reconnection=False)
     registered = threading.Event()
     frame = threading.Event()
@@ -32,8 +43,14 @@ def main():
 
     processes = []
     try:
-        processes.append(subprocess.Popen([root / 'vigia-servidor/vigia-servidor.exe',
-                                           '--no-browser', '51325']))
+        if install:
+            setup('server')
+            launcher = Path(os.environ['ProgramFiles']) / 'VIGIA Server/launcher/vigia-launcher.exe'
+        else:
+            launcher = root / 'vigia-launcher/vigia-launcher.exe'
+            processes.append(subprocess.Popen([root / 'vigia-servidor/vigia-servidor.exe',
+                                               '--no-browser', port]))
+        assert launcher.is_file(), launcher
         for _ in range(60):
             try:
                 with urlopen(url + '/api/version', timeout=2) as response:
@@ -45,8 +62,11 @@ def main():
             raise RuntimeError('No arrancó el servidor')
         panel.connect(url, transports=['websocket'])
         panel.call('register_teacher', timeout=5)
-        processes.append(subprocess.Popen([root / 'vigia-cliente/vigia-cliente.exe',
-                                           '127.0.0.1', '51325']))
+        if install:
+            setup('client')
+        else:
+            processes.append(subprocess.Popen([root / 'vigia-cliente/vigia-cliente.exe',
+                                               '127.0.0.1', port]))
         assert registered.wait(45), 'No se registró el cliente'
         assert student['webrtc'], 'Falta WebRTC en el ejecutable'
         panel.emit('start_view', {'sid': student['sid'], 'session': 'smoke',
