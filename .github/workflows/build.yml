@@ -51,8 +51,7 @@ jobs:
           python-version: '3.12'
       - name: Instalar dependencias de build
         run: |
-          sudo apt-get update
-          sudo apt-get install -y dpkg-dev debhelper
+          dpkg-deb --version
           pip install flask flask-socketio simple-websocket
           pip install python-socketio[client] websocket-client mss Pillow
       - name: Generar paquetes .deb

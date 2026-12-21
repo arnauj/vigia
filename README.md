@@ -88,7 +88,7 @@
 
 > Para actualizar hay que instalar los **dos** paquetes: el servidor en el equipo del profesor y el cliente en cada alumno (el chat, la pizarra, el ratón preciso y las ventanas nuevas necesitan el cliente nuevo).
 >
-> Los instaladores de Windows actualizados se distribuyen en [GitHub Releases](https://github.com/arnauj/vigia/releases). Las copias de `dist/installers` en el repositorio corresponden a la versión 1.2.8.
+> Los instaladores de Windows actualizados se distribuyen en [GitHub Releases](https://github.com/arnauj/vigia/releases). Las copias de `dist/installers` en el repositorio corresponden a la versión 1.2.9.
 
 ## ¿Qué es VIGIA?
 
@@ -144,7 +144,7 @@ otro equipo se mantiene la selección del navegador.
 
 Si al actualizar sigue apareciendo el selector bloqueado de Chrome, **solo hace
 falta actualizar el servidor**, no los clientes. Cierra la ventana de VIGIA,
-reinstala el nuevo paquete con `sudo apt install --reinstall ./vigia-server_1.2.8_amd64.deb`
+reinstala el nuevo paquete con `sudo apt install --reinstall ./vigia-server_1.2.9_amd64.deb`
 y vuelve a abrir **VIGIA Servidor**. El instalador detiene el servicio y también
 las instancias de `/opt/vigia-server/server.py` abiertas por un lanzador anterior,
 y comprueba que la versión nueva responde antes de anunciar que está activo. También puedes abrir `http://localhost:5000/?capture=server`
@@ -152,7 +152,7 @@ en el equipo del profesor para elegir explícitamente la captura directa.
 
 El panel muestra la versión en el título y se puede comprobar el proceso activo
 con `curl http://localhost:5000/api/version`. Debe devolver
-`{"app":"vigia-server","version":"1.2.8"}`. El lanzador ya no reutiliza
+`{"app":"vigia-server","version":"1.2.9"}`. El lanzador ya no reutiliza
 un puerto ocupado sin verificar la versión del servidor. Si sigue apareciendo
 el error antiguo con «sesión unknown» y el consejo de instalación duplicado,
 el proceso que responde todavía tiene el código anterior.
@@ -261,7 +261,7 @@ Los paquetes `.deb` están en [`dist/`](dist/). Descárgalos desde los botones d
 **En el equipo del profesor (servidor):**
 
 ```bash
-sudo apt install ./vigia-server_1.2.8_amd64.deb
+sudo apt install ./vigia-server_1.2.9_amd64.deb
 ```
 
 Aparece **VIGIA Servidor** en el menú de inicio. El servidor arranca automáticamente al iniciar sesión.
@@ -269,7 +269,7 @@ Aparece **VIGIA Servidor** en el menú de inicio. El servidor arranca automátic
 **En los equipos de los alumnos (cliente):**
 
 ```bash
-sudo apt install ./vigia-client_1.2.8_all.deb
+sudo apt install ./vigia-client_1.2.9_all.deb
 ```
 
 Durante la instalación se pedirá la IP del servidor (se sugiere automáticamente). El cliente arranca solo al iniciar sesión.
@@ -481,8 +481,8 @@ vigia/
 │   ├── icon-192.png           — Icono PWA/Chrome app
 │   └── icon-512.png
 └── dist/
-    ├── vigia-server_1.2.8_amd64.deb
-    ├── vigia-client_1.2.8_all.deb
+    ├── vigia-server_1.2.9_amd64.deb
+    ├── vigia-client_1.2.9_all.deb
     └── installers/
         ├── vigia-server-setup.exe
         └── vigia-client-setup.exe
