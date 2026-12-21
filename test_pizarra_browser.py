@@ -199,8 +199,12 @@ def main():
                 assert page.evaluate('_pzItems.length') == 2
                 # Láser
                 page.keyboard.press('x')
-                page.mouse.move(*punto(0.5, 0.5)); page.mouse.down()
-                page.mouse.move(*punto(0.55, 0.5), steps=3); page.mouse.up()
+                page.mouse.move(*punto(0.55, 0.5), steps=3)
+                page.wait_for_function("""() => {
+                    const [x,y] = _pzPx([.55, .5]);
+                    return document.getElementById('pz-laser').getContext('2d')
+                        .getImageData(x,y,1,1).data[3] > 100;
+                }""", timeout=2000)
                 esperar(lambda d: d.get('type') == 'overlay_laser')
                 # El lienzo local se redibuja al cambiar el tamaño (no se pierde).
                 page.set_viewport_size({'width': 1200, 'height': 900})

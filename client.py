@@ -3366,7 +3366,7 @@ class _VentanaPizarra:
                     c.delete(tag)
             elif tipo == 'overlay_laser' and n and len(n) >= 2:
                 x, y = float(n[0]) * W, float(n[1]) * H
-                pid = c.create_oval(x - 7, y - 7, x + 7, y + 7, fill='#ff2d55', outline='')
+                pid = c.create_oval(x - 12, y - 12, x + 12, y + 12, fill='#ff2d55', outline='white', width=2)
                 c.after(700, lambda: c.delete(pid))
             elif tipo in ('overlay_draw', 'overlay_erase'):
                 if n and len(n) >= 4:

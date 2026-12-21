@@ -1130,6 +1130,7 @@ def _teacher_capture_loop(capture):
     avisada_tapada = False
     try:
         while capture['running']:
+            inicio_frame = time.monotonic()
             try:
                 if ventana is not None and ventana.cerrada:
                     socketio.emit('teacher_screen_preview',
@@ -1142,7 +1143,7 @@ def _teacher_capture_loop(capture):
                         socketio.sleep(0.5)
                         continue
                     cap = sct.grab(region)
-                    img = Image.frombytes('RGB', (cap.width, cap.height), cap.rgb)
+                    img = Image.frombytes('RGB', (cap.width, cap.height), cap.bgra, 'raw', 'BGRX')
                 else:
                     img = capturer.grab()
                     if ventana is not None:
@@ -1184,7 +1185,7 @@ def _teacher_capture_loop(capture):
                 ahora = time.monotonic()
                 h = hash(jpeg)
                 if h == ultimo_hash and (ahora - ultimo_envio) < 2.0:
-                    socketio.sleep(_share_cfg['sleep'])
+                    socketio.sleep(max(0.001, _share_cfg['sleep'] - (time.monotonic() - inicio_frame)))
                     continue
                 ultimo_hash = h
                 ultimo_envio = ahora
@@ -1209,7 +1210,7 @@ def _teacher_capture_loop(capture):
                                   {'error': f'Captura de pantalla interrumpida: {e}'},
                                   to=capture['sid'])
                 break
-            socketio.sleep(_share_cfg['sleep'])  # cede el event loop (eventlet/threading)
+            socketio.sleep(max(0.001, _share_cfg['sleep'] - (time.monotonic() - inicio_frame)))  # cede el event loop (eventlet/threading)
     finally:
         capture['running'] = False
         for c in (capturer, sct):
@@ -1225,7 +1226,7 @@ def _capture_thumb(sct, region, max_w=192):
     try:
         from PIL import Image
         cap = sct.grab(region)
-        img = Image.frombytes('RGB', (cap.width, cap.height), cap.rgb)
+        img = Image.frombytes('RGB', (cap.width, cap.height), cap.bgra, 'raw', 'BGRX')
         th = max(1, round(max_w * img.height / img.width))
         img = img.resize((max_w, th), Image.LANCZOS)
         buf = io.BytesIO()

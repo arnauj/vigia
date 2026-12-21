@@ -1051,7 +1051,7 @@
     .pz-size.active { border-color: var(--accent); background: var(--accent-soft); }
     .pz-size.active span { background: var(--accent); }
     #liveview-body.overlay-draw-mode[data-pz-tool="text"] { cursor: text; }
-    #liveview-body.overlay-draw-mode[data-pz-tool="laser"] { cursor: none; }
+    #liveview-body.overlay-draw-mode[data-pz-tool="laser"] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='26' height='26'%3E%3Ccircle cx='13' cy='13' r='11' fill='%23ff1744' stroke='black'/%3E%3Ccircle cx='13' cy='13' r='8' fill='none' stroke='white' stroke-width='2'/%3E%3C/svg%3E") 13 13, crosshair; }
     /* Texto que se escribe SOBRE la pantalla del alumno: color de contenido */
     #lv-floating-text {
       position: absolute;
@@ -2835,6 +2835,9 @@ function _resizeOverlayCanvas() {
   const r = body.getBoundingClientRect();
   canvas.width  = Math.round(r.width)  || 1;
   canvas.height = Math.round(r.height) || 1;
+  const laser = document.getElementById('pz-laser');
+  laser.width = canvas.width;
+  laser.height = canvas.height;
   _overlayCtx = canvas.getContext('2d');
   if (_pzItems.length) requestAnimationFrame(_pzRedibujar);
 }
@@ -2900,19 +2903,18 @@ function _pzNorm(e) {
   return [Math.min(1, Math.max(0, (e.clientX - a.cx) / a.cw)),
           Math.min(1, Math.max(0, (e.clientY - a.cy) / a.ch))];
 }
-function _pzPx(n) {
+function _pzProyeccion() {
   const body = document.getElementById('liveview-body').getBoundingClientRect();
   const a = _areaContenido();
-  return [a.cx - body.left + n[0] * a.cw, a.cy - body.top + n[1] * a.ch];
+  return {
+    escala: a.cw / (_liveOrigW || 1920),
+    px: n => [a.cx - body.left + n[0] * a.cw, a.cy - body.top + n[1] * a.ch],
+  };
 }
-// Grosor en px de la pantalla del alumno → px del lienzo local (proporcional).
-function _pzEscala() {
-  const a = _areaContenido();
-  return a.cw / (_liveOrigW || 1920);
-}
+function _pzPx(n) { return _pzProyeccion().px(n); }
+function _pzEscala() { return _pzProyeccion().escala; }
 
-function _pzTrazar(ctx, it) {
-  const k = _pzEscala();
+function _pzTrazar(ctx, it, {px: _pzPx, escala: k}) {
   ctx.save();
   ctx.globalAlpha = it.alpha ?? 1;
   ctx.strokeStyle = ctx.fillStyle = it.color;
@@ -2958,8 +2960,18 @@ function _pzRedibujar() {
   const ctx = _overlayCtx;
   if (!ctx) return;
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-  for (const it of _pzItems) _pzTrazar(ctx, it);
-  if (_pzActual) _pzTrazar(ctx, _pzActual);
+  const proyeccion = _pzProyeccion();
+  for (const it of _pzItems) _pzTrazar(ctx, it, proyeccion);
+  if (_pzActual) _pzTrazar(ctx, _pzActual, proyeccion);
+}
+
+function _pzPintarLaser() {
+  _pzLaserRAF = null;
+  const canvas = document.getElementById('pz-laser');
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (!_overlayEnabled || !_pzLaser.length) return;
+  const {px: _pzPx} = _pzProyeccion();
   // Láser: rastro que se desvanece en 0,8 s.
   const ahora = performance.now();
   _pzLaser = _pzLaser.filter(p => ahora - p.t < 800);
@@ -2969,14 +2981,16 @@ function _pzRedibujar() {
     ctx.save();
     ctx.globalAlpha = vida;
     ctx.fillStyle = '#ff2d55';
-    ctx.shadowColor = '#ff2d55'; ctx.shadowBlur = 12;
+    const punta = i === _pzLaser.length - 1;
+    if (punta) { ctx.shadowColor = '#ff2d55'; ctx.shadowBlur = 12; }
     ctx.beginPath();
-    ctx.arc(x, y, (i === _pzLaser.length - 1 ? 7 : 4) * vida + 1, 0, 2 * Math.PI);
+    ctx.arc(x, y, (punta ? 12 : 5) * vida + 1, 0, 2 * Math.PI);
     ctx.fill();
+    if (punta) { ctx.strokeStyle = 'white'; ctx.lineWidth = 2; ctx.stroke(); }
     ctx.restore();
   });
   if (_pzLaser.length && !_pzLaserRAF)
-    _pzLaserRAF = requestAnimationFrame(() => { _pzLaserRAF = null; _pzRedibujar(); });
+    _pzLaserRAF = requestAnimationFrame(_pzPintarLaser);
 }
 
 // Compatibilidad con la API anterior (pizarra de dibujo libre).
@@ -3018,7 +3032,7 @@ function _pzInicio(e) {
 function _pzMover(e) {
   const n = _pzNorm(e);
   if (_overlayTool === 'laser') {
-    if (e.buttons & 1) _pzLaserPunto(n);
+    _pzLaserPunto(n);
     return;
   }
   if (!_pzActual || !(e.buttons & 1)) return;
@@ -3030,8 +3044,12 @@ function _pzMover(e) {
   } else {
     _pzActual.n = [_pzActual.n[0], _pzActual.n[1], ...n];
   }
-  _pzRedibujar();
+  if (!_pzTrazoRAF) _pzTrazoRAF = requestAnimationFrame(() => {
+    _pzTrazoRAF = null;
+    _pzRedibujar();
+  });
 }
+let _pzTrazoRAF = null;
 
 function _pizarraFin(e) {
   if (!_pzActual) return;
@@ -3061,10 +3079,12 @@ function _pzEnviarSegmento(a, b) {
 
 let _pzLaserUltimo = 0;
 function _pzLaserPunto(n) {
-  _pzLaser.push({ nx: n[0], ny: n[1], t: performance.now() });
-  _pzRedibujar();
   const ahora = performance.now();
-  if (ahora - _pzLaserUltimo < 25) return;     // ≈ 40 puntos/s al alumno
+  const punto = {nx: n[0], ny: n[1], t: ahora};
+  if (_pzLaser.length && ahora - _pzLaser.at(-1).t < 12) _pzLaser.pop();
+  _pzLaser.push(punto);
+  if (!_pzLaserRAF) _pzLaserRAF = requestAnimationFrame(_pzPintarLaser);
+  if (ahora - _pzLaserUltimo < 33) return;
   _pzLaserUltimo = ahora;
   _emitOverlay({ type: 'overlay_laser', n });
 }
@@ -3869,8 +3889,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
   body.addEventListener('mousemove', (e) => {
     if (_liveviewMode !== 'control' || !_liveviewSid) return;
-    const { x, y, nx, ny } = _traducirCoords(e);
     if (_overlayEnabled && _overlayDrawMode) { _pzMover(e); return; }
+    const { x, y, nx, ny } = _traducirCoords(e);
     _moverRaton(x, y, { nx, ny });
   });
 
@@ -4400,7 +4420,8 @@ let _shareUltimoJpeg = null;   // último frame enviado (para no repetirlo)
 let _shareUltimoEnvio = 0;
 function _loopCompartir() {
   if (!_shareRunning || !_shareStream) return;
-  if (_shareVideo.videoWidth) {
+  const inicio = performance.now();
+  if (_shareVideo.videoWidth && socket.connected && socket.io.engine.transport.writable) {
     const vw = _shareVideo.videoWidth, vh = _shareVideo.videoHeight;
     const ancho = Math.min(vw, ANCHO_SHARE);
     if (_shareCanvas.width !== ancho) {
@@ -4428,10 +4449,9 @@ function _loopCompartir() {
     }
     // La vista previa sale del <video> local (_mostrarPreviewLocal), así que
     // aquí no se decodifica el JPEG otra vez solo para verlo en pequeño.
-  } else {
-    console.warn('[VIGIA] _loopCompartir: videoWidth=0, esperando...');
+
   }
-  _shareTimeout = setTimeout(() => { if (_shareRunning) requestAnimationFrame(_loopCompartir); }, 1000 / FPS_SHARE);
+  _shareTimeout = setTimeout(() => { if (_shareRunning) requestAnimationFrame(_loopCompartir); }, Math.max(0, 1000 / FPS_SHARE - (performance.now() - inicio)));
 }
 
 let punteroActivo = false;
@@ -5295,6 +5315,7 @@ function _actualizarPrompt(cwd) {
     <video id="liveview-video" autoplay playsinline muted
            style="display:none;"></video>
     <canvas id="liveview-canvas" style="position:absolute;inset:0;pointer-events:none;display:none;"></canvas>
+    <canvas id="pz-laser" style="position:absolute;inset:0;pointer-events:none;"></canvas>
     <input id="lv-floating-text" type="text" maxlength="200" placeholder="Escribe y pulsa Enter…" autocomplete="off" />
     <div id="pz-dock" aria-label="Herramientas de la pizarra"></div>
   </div>

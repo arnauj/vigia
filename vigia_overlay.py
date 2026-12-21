@@ -101,6 +101,7 @@ class PizarraOverlay:
         self.win.move(l, t)
         self.win.resize(w, h)
 
+        self._capa = None
         self._items = []
         self._laser = []        # [(nx, ny, t)] puntero láser
         self._laser_timer = None
@@ -125,11 +126,23 @@ class PizarraOverlay:
         ctx.set_operator(cairo.OPERATOR_OVER)
         ctx.set_line_cap(cairo.LINE_CAP_ROUND)
         ctx.set_line_join(cairo.LINE_JOIN_ROUND)
-        for item in self._items:
+        # Conserva los trazos entre fotogramas. Deshacer y redimensionar
+        # invalidan la capa, el láser se compone por separado.
+        if self._capa is None or self._tam != (self._W, self._H):
+            self._tam = (self._W, self._H)
+            self._capa = cairo.ImageSurface(cairo.FORMAT_ARGB32, *self._tam)
+            self._pintados = 0
+        tinta = cairo.Context(self._capa)
+        tinta.set_line_cap(cairo.LINE_CAP_ROUND)
+        tinta.set_line_join(cairo.LINE_JOIN_ROUND)
+        for item in self._items[self._pintados:]:
             try:
-                self._pintar(ctx, item)
+                self._pintar(tinta, item)
             except Exception as e:
                 print(f"[vigia_overlay] elemento no válido: {e}", file=sys.stderr)
+        self._pintados = len(self._items)
+        ctx.set_source_surface(self._capa, 0, 0)
+        ctx.paint()
         self._pintar_laser(ctx)
         return False
 
@@ -187,13 +200,16 @@ class PizarraOverlay:
         for i, (nx, ny, t) in enumerate(self._laser):
             vida = 1 - (ahora - t) / LASER_VIDA
             x, y = nx * self._W, ny * self._H
-            radio = (9 if i == total - 1 else 5) * vida + 1.5
+            radio = (13 if i == total - 1 else 5) * vida + 1.5
             ctx.set_source_rgba(1, 0.18, 0.33, 0.25 * vida)
             ctx.arc(x, y, radio * 2.2, 0, 2 * math.pi)
             ctx.fill()
             ctx.set_source_rgba(1, 0.18, 0.33, vida)
             ctx.arc(x, y, radio, 0, 2 * math.pi)
-            ctx.fill()
+            ctx.fill_preserve()
+            ctx.set_source_rgba(1, 1, 1, vida)
+            ctx.set_line_width(2)
+            ctx.stroke()
 
     def show(self):
         self.win.show_all()
@@ -222,11 +238,13 @@ class PizarraOverlay:
     def undo(self, item_id):
         if item_id is None:
             return
+        self._capa = None
         self._items = [it for it in self._items if it.get('id') != item_id]
         self.win.queue_draw()
 
     def laser(self, nx, ny):
         self._laser.append((float(nx), float(ny), time.monotonic()))
+        self.win.queue_draw()
         if not self._laser_timer:
             # Repintar a ~40 fps mientras quede rastro: se desvanece solo.
             self._laser_timer = GLib.timeout_add(25, self._tick_laser)
@@ -239,6 +257,7 @@ class PizarraOverlay:
         return False
 
     def clear(self):
+        self._capa = None
         self._items = []
         self._laser = []
         self.win.queue_draw()
