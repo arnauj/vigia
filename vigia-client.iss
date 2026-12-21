@@ -15,7 +15,7 @@
 [Setup]
 AppName=VIGIA Client
 #ifndef VigiaVersion
-  #define VigiaVersion "1.2.8"
+  #define VigiaVersion "1.2.9"
 #endif
 AppVersion={#VigiaVersion}
 AppPublisher=VIGIA

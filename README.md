@@ -17,15 +17,15 @@
 
 ### Windows
 
-[![Descargar Servidor Windows](https://img.shields.io/badge/⬇%20Servidor%20Windows-vigia--server--setup.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arnauj/vigia/releases/download/v1.2.8/vigia-server-setup.exe)
+[![Descargar Servidor Windows](https://img.shields.io/badge/⬇%20Servidor%20Windows-vigia--server--setup.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arnauj/vigia/releases/download/v1.2.9/vigia-server-setup.exe)
 &nbsp;&nbsp;
-[![Descargar Cliente Windows](https://img.shields.io/badge/⬇%20Cliente%20Windows-vigia--client--setup.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arnauj/vigia/releases/download/v1.2.8/vigia-client-setup.exe)
+[![Descargar Cliente Windows](https://img.shields.io/badge/⬇%20Cliente%20Windows-vigia--client--setup.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arnauj/vigia/releases/download/v1.2.9/vigia-client-setup.exe)
 
 ### Linux (Debian / Ubuntu / Kubuntu)
 
-[![Descargar Servidor Linux](https://img.shields.io/badge/⬇%20Servidor%20Linux-vigia--server__1.2.8__amd64.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.8_amd64.deb)
+[![Descargar Servidor Linux](https://img.shields.io/badge/⬇%20Servidor%20Linux-vigia--server__1.2.9__amd64.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.9_amd64.deb)
 &nbsp;&nbsp;
-[![Descargar Cliente Linux](https://img.shields.io/badge/⬇%20Cliente%20Linux-vigia--client__1.2.8__all.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.8_all.deb)
+[![Descargar Cliente Linux](https://img.shields.io/badge/⬇%20Cliente%20Linux-vigia--client__1.2.9__all.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.9_all.deb)
 
 </div>
 
@@ -33,12 +33,16 @@
 
 | | Servidor (profesor) | Cliente (alumno) |
 |:---:|:---:|:---:|
-| **Windows** | [vigia-server-setup.exe](https://github.com/arnauj/vigia/releases/download/v1.2.8/vigia-server-setup.exe) | [vigia-client-setup.exe](https://github.com/arnauj/vigia/releases/download/v1.2.8/vigia-client-setup.exe) |
-| **Linux .deb** | [vigia-server_1.2.8_amd64.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.8_amd64.deb) | [vigia-client_1.2.8_all.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.8_all.deb) |
+| **Windows** | [vigia-server-setup.exe](https://github.com/arnauj/vigia/releases/download/v1.2.9/vigia-server-setup.exe) | [vigia-client-setup.exe](https://github.com/arnauj/vigia/releases/download/v1.2.9/vigia-client-setup.exe) |
+| **Linux .deb** | [vigia-server_1.2.9_amd64.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.9_amd64.deb) | [vigia-client_1.2.9_all.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.9_all.deb) |
 
 </div>
 
 ---
+
+## Novedades de la versión 1.2.9
+
+- El láser sigue el ratón sin pulsar. La pizarra separa el rastro de los trazos y el escritorio compartido ajusta la pausa al tiempo de captura.
 
 ## Novedades de la versión 1.2.8
 
