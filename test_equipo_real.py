@@ -208,7 +208,11 @@ def windows(aula):
                         if '--agente-bloqueo' in l]
         abierto = hasta(velo, 'no se abrió el velo', 40)
         print('velo:', abierto)
-        assert '|SYSTEM|' in abierto[0]
+        hasta(lambda: any(f'"{abierto[0].split("|")[0]}"' in l and 'SYSTEM' in l for l in clientes().splitlines()),
+              'el velo no es de SYSTEM', 15)
+        filtro = vb.Filtro()
+        assert filtro.activo, 'Windows no acepta los ganchos de teclado y ratón'
+        filtro.quitar()
         hasta(lambda: valor() == 1, 'administrador de tareas activo', 10)
         time.sleep(3)
         try:
