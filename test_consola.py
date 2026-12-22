@@ -276,6 +276,15 @@ class DePuntaAPunta(unittest.TestCase):
         _b, viejo = self.alumno(consola=False, id='')
         self.assertIn('antiguo', self.panel.call('consola_abrir', {'sid': viejo, 'como': 'usuario'})['error'])
 
+    def test_codigo_y_carpeta(self):
+        fallo = 'cd {} && dir nada-de-nada' if os.name == 'nt' else 'cd {} && ls nada-de-nada'
+        carpeta = os.path.realpath(self.tmp.name)
+        _out, err, codigo, cwd = platform_utils.run_shell(fallo.format(carpeta), os.getcwd())
+        self.assertNotEqual(codigo, 0)
+        self.assertTrue(err)
+        self.assertEqual(os.path.realpath(cwd), carpeta)
+        self.assertEqual(platform_utils.run_shell('echo hola', cwd)[:3], ('hola', '', 0))
+
     def test_comando_largo_y_parar(self):
         _a, sid = self.alumno()
         self.agente()

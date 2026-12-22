@@ -89,7 +89,14 @@ def linux(aula):
                           f'apt-get install -y --no-install-recommends {os.path.abspath(glob.glob("dist/vigia-client_*.deb")[0])}')
     print(texto[-1800:])
     assert codigo == 0
-    orden('sudo', 'bash', '-c', 'echo 127.0.0.1 > /etc/vigia/client.conf; systemctl restart vigia-agente')
+    # El runner no tiene escritorio, y sin sesión gráfica no se bloquea: simularla.
+    with open('/tmp/loginctl', 'w') as f:
+        f.write('#!/bin/sh\n[ "$1" = list-sessions ] && echo "7 1001 runner seat0" && exit\n'
+                'printf "Name=runner\\nType=wayland\\nRemote=no\\nState=active\\nClass=user\\n"\n')
+    orden('sudo', 'bash', '-c', 'echo 127.0.0.1 > /etc/vigia/client.conf;'
+          'install -D -m 755 /tmp/loginctl /opt/falso/loginctl; mkdir -p /etc/systemd/system/vigia-agente.service.d;'
+          'printf "[Service]\\nEnvironment=PATH=/opt/falso:/usr/sbin:/usr/bin:/sbin:/bin\\n"'
+          ' > /etc/systemd/system/vigia-agente.service.d/p.conf; systemctl daemon-reload; systemctl restart vigia-agente')
     hasta(lambda: any(d['listo'] for d in server._agentes.values()), 'el agente no conecta')
     assert not os.path.exists('/etc/sudoers.d/vigia-viejo')
     assert aula.comando('id -u; cat /etc/shadow | wc -l')['stdout'].startswith('0\n')
@@ -127,6 +134,14 @@ def linux(aula):
     p.stdin.write('\n'); p.stdin.flush()
     leer('desbloqueado True True')
     print('PASS: bloqueo real del teclado')
+    # Con un programa gráfico abierto, el agente abre el cliente de ese usuario.
+    escritorio = subprocess.Popen(['sleep', '300'], env={**os.environ, 'DISPLAY': ':77'})
+    quien = hasta(lambda: orden('ps', '-o', 'user=', '-p', ','.join(
+        orden('pgrep', '-f', '/opt/vigia-client/client.py')[1].split()) or '1')[1].replace('root', '').strip(),
+        'el agente no reabre el cliente', 40)
+    assert set(quien.split()) == {orden('whoami')[1]}, quien
+    escritorio.kill()
+    print('PASS: reabre el cliente')
     # Actualizar el cliente desde su propia consola no se corta a la mitad.
     r = aula.comando(f'apt-get install -y --reinstall --no-install-recommends {os.path.abspath(glob.glob("dist/vigia-client_*.deb")[0])}', 200)
     print(r['stdout'][-300:])

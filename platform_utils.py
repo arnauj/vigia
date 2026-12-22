@@ -242,9 +242,10 @@ def run_shell(cmd, cwd, env=None, timeout=60, on_start=None, on_output=None):
     if IS_WINDOWS:
         env.setdefault('TERM', 'dumb')
         # «call» y ^ retrasan la expansión: si no, %CD% y %ERRORLEVEL% valdrían
-        # lo de ANTES del comando (cmd expande la línea entera al leerla).
-        args = (f'cmd.exe /d /s /c "cd /d "{cwd}" 2>nul & {cmd} & call echo {marker}:%^CD%'
-                f'& call exit %^ERRORLEVEL%"')
+        # lo de ANTES del comando (cmd expande la línea entera al leerla). El código
+        # se guarda lo primero: «call» lo pone a cero.
+        args = (f'cmd.exe /d /s /c "cd /d "{cwd}" 2>nul & {cmd} & call set __VIGIA_RC=%^ERRORLEVEL%'
+                f'& call echo {marker}:%^CD%& call exit %^__VIGIA_RC%"')
         _kw = {'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', 0), 'encoding': 'oem'}
         if sys.platform != 'win32':
             _kw['encoding'] = 'utf-8'
