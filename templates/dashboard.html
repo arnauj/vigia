@@ -1448,6 +1448,9 @@
     .movil-ip[hidden] { display: none; }
     .movil-manual { display: flex; flex-direction: column; gap: 2px; color: var(--muted); font-size: 0.74rem; }
     .movil-manual code { font-size: 0.78rem; user-select: all; overflow-wrap: anywhere; }
+    #movil-tunel-estado { margin: 0; }
+    #movil-mostrar { margin-top: 12px; }
+    #movil-tunel-estado.error { color: var(--red); }
     #movil-lista { display: flex; flex-direction: column; gap: 8px; }
     #movil-lista:not(:empty) { margin-top: 14px; }
     .movil-fila { display: flex; align-items: center; gap: 10px; }
@@ -1812,10 +1815,11 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 // ── Control desde el móvil ─────────────────────────────────────────────────
-// El QR lleva http://IP:PUERTO/movil#c=CÓDIGO. El código es de un solo uso,
+// El QR lleva http://IP:PUERTO/movil#c=CÓDIGO, o la dirección https del túnel
+// si el profesor activa «Acceso desde cualquier red». El código es de un solo uso,
 // caduca y se anula al cerrar Configuración: si la pantalla se proyecta en
 // clase no debe quedar un código válido a la vista.
-let _movilCodigo = null, _movilReloj = null;
+let _movilCodigo = null, _movilReloj = null, _movilTunel = { estado: 'apagado' };
 
 function mostrarQrMovil() { socket.emit('movil_codigo'); }
 
@@ -1829,7 +1833,8 @@ function _ocultarQrMovil() {
 
 function _pintarQrMovil() {
   if (!_movilCodigo) return;
-  const base = `http://${document.getElementById('movil-ip').value}:${_movilCodigo.puerto}/movil`;
+  const red = document.getElementById('movil-ip').value;
+  const base = red.startsWith('https:') ? `${red}/movil` : `http://${red}:${_movilCodigo.puerto}/movil`;
   const qr = qrcode(0, 'M');
   qr.addData(`${base}#c=${_movilCodigo.codigo}`);
   qr.make();
@@ -1840,11 +1845,13 @@ function _pintarQrMovil() {
 
 function _iniciarSocketMovil() {
   socket.on('movil_codigo', data => {
-    if (!data.ips.length) { toast('Este equipo no está conectado a ninguna red.', 'disconnect'); return; }
+    const redes = data.ips.map(ip => new Option(`Esta red (${ip})`, ip));
+    if (_movilTunel.url) redes.unshift(new Option('Cualquier red (Internet)', _movilTunel.url));
+    if (!redes.length) { toast('Este equipo no está conectado a ninguna red.', 'disconnect'); return; }
     _movilCodigo = data;
     const sel = document.getElementById('movil-ip');
-    sel.replaceChildren(...data.ips.map(ip => new Option(ip, ip)));
-    document.getElementById('movil-ip-fila').hidden = data.ips.length < 2;
+    sel.replaceChildren(...redes);
+    document.getElementById('movil-ip-fila').hidden = redes.length < 2;
     document.getElementById('movil-qr-box').hidden = false;
     document.getElementById('movil-mostrar').hidden = true;
     _pintarQrMovil();
@@ -1859,6 +1866,25 @@ function _iniciarSocketMovil() {
     tic();
     _movilReloj = setInterval(tic, 1000);
   });
+  socket.on('movil_tunel', data => {
+    const antes = _movilTunel;
+    _movilTunel = data;
+    const abierto = document.getElementById('settings-overlay').classList.contains('show');
+    document.getElementById('movil-tunel').checked = !['apagado', 'error'].includes(data.estado);
+    const texto = {
+      descargando: `Preparando el acceso, solo la primera vez… ${data.progreso || 0} %`,
+      conectando: 'Abriendo el acceso…',
+      activo: 'Acceso abierto. Lee el código con el móvil desde cualquier red.',
+      error: data.error,
+    }[data.estado];
+    const p = document.getElementById('movil-tunel-estado');
+    p.textContent = texto || ''; p.hidden = !texto;
+    p.classList.toggle('error', data.estado === 'error');
+    // El código a la vista llevaba otra dirección: sustituirlo o quitarlo.
+    if (data.estado === 'activo' && antes.estado !== 'activo' && abierto) mostrarQrMovil();
+    else if (antes.url && !data.url) _ocultarQrMovil();
+    if (data.estado === 'error' && !abierto) toast(data.error, 'disconnect');
+  });
   socket.on('movil_vinculado', data => {
     _ocultarQrMovil();
     toast(`Móvil vinculado: ${data.nombre}`, 'connect');
@@ -1871,7 +1897,7 @@ function _iniciarSocketMovil() {
       fila.className = 'movil-fila';
       const visto = new Date(m.visto * 1000).toLocaleDateString('es', { day: 'numeric', month: 'short' });
       fila.innerHTML = `<span class="name-dot${m.conectado ? ' on' : ''}"></span>
-        <span>${escHtml(m.nombre)} <small>${m.conectado ? 'conectado' : 'visto el ' + visto}</small></span>
+        <span>${escHtml(m.nombre)} <small>${m.conectado ? 'conectado' : 'visto el ' + visto}${m.fuera ? ' · desde otra red' : ''}</small></span>
         <button type="button" class="settings-btn">Desvincular</button>`;
       fila.querySelector('button').onclick = () => {
         if (confirm(`¿Desvincular «${m.nombre}»? Dejará de poder controlar el aula.`))
@@ -5687,8 +5713,19 @@ function _actualizarPrompt(cwd) {
 
     <div class="settings-section settings-movil">
       <h4><i data-lucide="smartphone"></i> Control desde el móvil</h4>
-      <p class="settings-hint">Ve las pantallas, chatea y controla el aula desde el teléfono, conectado a la misma red Wi-Fi.</p>
+      <p class="settings-hint">Ve las pantallas, chatea y controla el aula desde el teléfono.</p>
       <div class="settings-section-body" id="movil-local">
+        <label class="switch-row" for="movil-tunel">
+          <span class="switch-text">
+            <span class="switch-title">Acceso desde cualquier red</span>
+            <span class="switch-desc">Para usar el móvil con 4G/5G u otra Wi-Fi. Lo que veas y hagas desde él pasa por un túnel de Cloudflare. Se cierra al salir de VIGIA.</span>
+          </span>
+          <span class="switch">
+            <input type="checkbox" id="movil-tunel" role="switch" onchange="socket.emit('movil_tunel', { activo: this.checked })" />
+            <span class="slider"></span>
+          </span>
+        </label>
+        <p class="settings-hint" id="movil-tunel-estado" role="status" hidden></p>
         <button type="button" class="settings-btn" id="movil-mostrar" onclick="mostrarQrMovil()">
           <i data-lucide="qr-code"></i> Vincular un móvil
         </button>
@@ -5699,7 +5736,7 @@ function _actualizarPrompt(cwd) {
               <li>Abre <strong>arnauj.github.io/vigia</strong> en el móvil y pulsa «Leer código QR» (también vale la cámara del teléfono).</li>
               <li>Apunta a este código. Vale para un solo móvil.</li>
             </ol>
-            <label class="movil-ip" id="movil-ip-fila">Red
+            <label class="movil-ip" id="movil-ip-fila">Red del móvil
               <select id="movil-ip" class="group-select" onchange="_pintarQrMovil()"></select>
             </label>
             <div class="movil-manual">

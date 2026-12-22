@@ -30,6 +30,7 @@ _LAUNCH_SESSION = os.environ.get('XDG_SESSION_ID', '')
 import screen_capture
 import kwin_info
 import movil
+import tunel
 from vigia_version import VERSION
 from streaming import PRESETS, normalize_config
 
@@ -373,6 +374,36 @@ _student_groups = _load_student_groups()
 _moviles = movil.Dispositivos(os.path.join(os.path.dirname(_CLASS_SETTINGS_FILE), 'moviles.json'))
 
 
+# Acceso desde fuera del aula: solo mientras el profesor lo tenga activado.
+_tunel = tunel.Tunel(os.path.join(os.path.dirname(_CLASS_SETTINGS_FILE), 'tunel'),
+                     lambda estado: _al_cambiar_tunel(estado))
+# Lo único que ve quien llega por el túnel sin estar vinculado.
+_TUNEL_LIBRE = ('/movil', '/movil.webmanifest', '/api/movil/estado', '/api/movil/vincular')
+
+
+@app.before_request
+def _filtrar_tunel():
+    """Internet no es el aula: sin vincular, solo la página de vinculación."""
+    if not movil.por_tunel(request.environ):
+        return None
+    host = request.host.split(':')[0].lower()
+    ruta = request.path
+    if host != _tunel.host or ruta == '/api/session-env':
+        return 'No disponible', 403
+    if ruta in _TUNEL_LIBRE or ruta.startswith(('/static/', '/img/')) or _acceso_peticion() is not None:
+        return None
+    return redirect('/movil') if ruta == '/' else ('No autorizado', 403)
+
+
+@app.after_request
+def _cabeceras_tunel(resp):
+    if movil.por_tunel(request.environ):
+        resp.headers['X-Robots-Tag'] = 'noindex, nofollow'
+        resp.headers['X-Frame-Options'] = 'DENY'
+        resp.headers['Referrer-Policy'] = 'no-referrer'
+    return resp
+
+
 def _acceso_peticion():
     """'local', el id de un móvil vinculado, o None si no puede usar el panel."""
     if movil.es_local(request.environ):
@@ -423,7 +454,7 @@ def dashboard():
     desktop = os.environ.get('XDG_CURRENT_DESKTOP', '').lower()
     kde_capture = any(d in desktop for d in ('kde', 'plasma')) or (
         not desktop and shutil.which('spectacle') is not None)
-    prefer_server_capture = (request.remote_addr in ('127.0.0.1', '::1')
+    prefer_server_capture = (_acceso_peticion() == 'local' and request.remote_addr in ('127.0.0.1', '::1')
                              and (capture_mode == 'server' or (
                                  capture_mode != 'browser'
                                  and screen_capture.is_wayland() and kde_capture)))
@@ -533,16 +564,18 @@ def api_movil_vincular():
         return jsonify(ok=False, error='Origen no permitido'), 403
     datos = request.get_json(silent=True)
     datos = datos if isinstance(datos, dict) else {}
-    clave, error = _moviles.canjear(datos.get('codigo'), datos.get('nombre'), request.remote_addr)
+    fuera = movil.por_tunel(request.environ)
+    clave, error = _moviles.canjear(datos.get('codigo'), datos.get('nombre'),
+                                     movil.ip_cliente(request.environ), temporal=fuera)
     if clave is None:
         return jsonify(ok=False, error=error), 403
     resp = jsonify(ok=True)
-    # Sin «secure»: en el aula el panel va por http://IP. Lax y no Strict para
+    # «secure» solo por el túnel: en el aula el panel va por http://IP. Lax y no Strict para
     # que valga al llegar desde el lector de QR (otro sitio).
     resp.set_cookie(movil.COOKIE, clave, max_age=movil.COOKIE_SEGUNDOS,
-                    httponly=True, samesite='Lax')
+                    httponly=True, samesite='Lax', secure=fuera)
     nombre = _moviles.nombre(clave.partition('.')[0])
-    print(f"[📱] Móvil vinculado: {nombre} ({request.remote_addr})")
+    print(f"[📱] Móvil vinculado: {nombre} ({movil.ip_cliente(request.environ)})")
     socketio.emit('movil_vinculado', {'nombre': nombre}, to='equipo_profesor')
     _anunciar_moviles()
     return resp
@@ -619,14 +652,16 @@ def api_students():
 # ── Eventos Socket.IO ────────────────────────────────────────────────────────
 
 def _get_client_ip():
-    return (request.environ.get('HTTP_X_FORWARDED_FOR')
-            or request.environ.get('REMOTE_ADDR', 'Desconocida'))
+    return movil.ip_cliente(request.environ) or 'Desconocida'
 
 
 @socketio.on('connect')
 def on_connect():
     client_ip = _get_client_ip()
     acceso = _acceso_peticion()
+    # Por el túnel no entran alumnos ni desconocidos: ni siquiera conectan.
+    if movil.por_tunel(request.environ) and (acceso is None or request.host.split(':')[0].lower() != _tunel.host):
+        return False
     if acceso is not None:
         _accesos[request.sid] = acceso
     print(f"[+] Conexión: {request.sid}  IP: {client_ip}")
@@ -646,6 +681,7 @@ def on_register_teacher(data=None):
     _teacher_sids.add(request.sid)
     if acceso == 'local':
         join_room('equipo_profesor')
+        emit('movil_tunel', _tunel.estado())
     if isinstance(data, dict) and data.get('movil'):
         _miniaturas_movil(True)
         # El móvil que compartía la pantalla vuelve tras apagarse: los avisos
@@ -670,6 +706,7 @@ def on_disconnect():
     _stop_pointer(request.sid)
     _jpeg_shares.pop(request.sid, None)
     _teacher_sids.discard(request.sid)
+    _fuera.discard(request.sid)
     acceso = _accesos.pop(request.sid, None)
     for student_sid, viewer in list(viewers.items()):
         if viewer['prof_sid'] == request.sid:
@@ -745,17 +782,40 @@ def on_register(data):
 # Miniaturas al móvil: como mucho una cada tantos segundos por alumno. Con 30
 # equipos a 1 s serían ~2 MB/s de Wi-Fi y de batería para verlas a 170 px.
 MINIATURA_MOVIL_S = 2.5
+# Desde fuera del aula se gastan datos móviles: más pequeñas y más espaciadas.
+MINIATURA_FUERA_S = 6.0
+MINIATURA_FUERA_PX = 360
+_fuera = set()      # sids que miran las miniaturas por el túnel
+
+
+def _reducir_miniatura(image):
+    """La misma miniatura a 360 px (~4 veces menos datos)."""
+    try:
+        from PIL import Image
+        img = Image.open(io.BytesIO(base64.b64decode(image.partition(',')[2])))
+        img.draft('RGB', (MINIATURA_FUERA_PX, MINIATURA_FUERA_PX))
+        img.thumbnail((MINIATURA_FUERA_PX, MINIATURA_FUERA_PX))
+        buf = io.BytesIO()
+        img.convert('RGB').save(buf, 'JPEG', quality=55)
+        return 'data:image/jpeg;base64,' + base64.b64encode(buf.getvalue()).decode()
+    except Exception:
+        return image
 
 
 def _miniaturas_movil(activas):
+    fuera = movil.por_tunel(request.environ)
+    sala, img = ('miniaturas_fuera', 'fuera_img') if fuera else ('miniaturas_movil', 'movil_img')
     if activas:
-        join_room('miniaturas_movil')
+        join_room(sala)
+        if fuera:
+            _fuera.add(request.sid)
         # Recibe la lista completa ahora: que la próxima captura le llegue
         # aunque sea igual a la última que se mandó a otros móviles.
         for student in list(students.values()):
-            student['movil_img'] = None
+            student[img] = None
     else:
-        leave_room('miniaturas_movil')
+        leave_room(sala)
+        _fuera.discard(request.sid)
 
 
 @socketio.on('movil_visible')
@@ -785,18 +845,27 @@ def on_screenshot(data):
         if image != student.get('movil_img'):
             payload['image'] = student['movil_img'] = image
         socketio.emit('update_screenshot', payload, to='miniaturas_movil')
+    if _fuera and ahora - student.get('fuera_ts', 0) >= MINIATURA_FUERA_S:
+        student['fuera_ts'] = ahora
+        payload = {'sid': request.sid, 'last_seen': now}
+        if image != student.get('fuera_img'):
+            student['fuera_img'] = image
+            payload['image'] = _reducir_miniatura(image) if isinstance(image, str) else image
+        socketio.emit('update_screenshot', payload, to='miniaturas_fuera')
 
 
 @socketio.on('request_students')
 @solo_profesor
 def on_request_students(_data=None):
     payload = []
+    fuera = movil.por_tunel(request.environ)
     for sid, data in list(students.items()):
         payload.append({
             'sid': sid, 'name': data['name'], 'key': data.get('key', data['name']),
             'ip': data['ip'],
             'last_seen': data['last_seen'], 'connected_at': data['connected_at'],
-            'image': data['screenshot'], 'locked': data.get('locked', False),
+            'image': _reducir_miniatura(data['screenshot']) if fuera and data['screenshot'] else data['screenshot'],
+            'locked': data.get('locked', False),
             'vstream': data.get('vstream', False),
             'webrtc': data.get('webrtc'),
             'clipboard': data.get('clipboard', False),
@@ -1833,7 +1902,7 @@ def on_pointer_mode(data):
         targets = _jpeg_shares[sid]
     else:
         return
-    if request.remote_addr not in ('127.0.0.1', '::1'):
+    if _accesos.get(request.sid) != 'local' or request.remote_addr not in ('127.0.0.1', '::1'):
         emit('pointer_unavailable', {})
         return
     state = {'sids': targets}
@@ -2159,7 +2228,9 @@ def _desvincular(ident):
     for sid in [s for s, acceso in list(_accesos.items()) if acceso == ident]:
         _accesos.pop(sid, None)
         socketio.emit('acceso_denegado', {}, to=sid)
-        disconnect(sid=sid, namespace='/')
+        # No flask_socketio.disconnect: aquí se llega también desde el hilo del
+        # túnel, sin petición en curso.
+        socketio.server.disconnect(sid, namespace='/')
     _anunciar_moviles()
 
 
@@ -2184,6 +2255,26 @@ def on_movil_codigo_anular(_data=None):
 def on_movil_desvincular(data):
     if isinstance(data, dict) and isinstance(data.get('id'), str):
         _desvincular(data['id'])
+
+
+# ── Acceso desde fuera del aula ──────────────────────────────────────────────
+
+def _al_cambiar_tunel(estado):
+    if estado['estado'] in ('apagado', 'error'):
+        # La dirección ya no existe: ni los permisos ni el código que la usaban.
+        _moviles.anular_codigo()
+        for ident in _moviles.temporales():
+            _desvincular(ident)
+    socketio.emit('movil_tunel', estado, to='equipo_profesor')
+
+
+@socketio.on('movil_tunel')
+@solo_equipo_profesor
+def on_movil_tunel(data):
+    if isinstance(data, dict) and data.get('activo') is True:
+        _tunel.iniciar(int(request.environ.get('SERVER_PORT') or 5000))
+    else:
+        _tunel.parar()
 
 
 # ── Señalización WebRTC ───────────────────────────────────────────────────────

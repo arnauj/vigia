@@ -2,8 +2,9 @@
 //
 // Por qué existe: la cámara solo funciona en páginas HTTPS y el servidor del
 // aula es http://IP. Aquí se lee el código y se SALTA a la dirección que
-// contiene; el panel móvil lo sirve el equipo del profesor. Esta web nunca
-// habla con el aula (el navegador tampoco deja conectar de HTTPS a http://IP).
+// contiene; el panel móvil lo sirve el equipo del profesor, por su IP o, si el
+// móvil está en otra red, por su túnel https://….trycloudflare.com. Esta web
+// nunca habla con el aula.
 'use strict';
 
 const $ = id => document.getElementById(id);
@@ -17,11 +18,13 @@ function esRedLocal(host) {
   return n[0] === 10 || n[0] === 127 || (n[0] === 192 && n[1] === 168) ||
     (n[0] === 172 && n[1] >= 16 && n[1] <= 31) || (n[0] === 169 && n[1] === 254) || (n[0] === 100 && n[1] >= 64 && n[1] <= 127);
 }
+/** Dirección del túnel que abre VIGIA para entrar desde otra red (siempre HTTPS). */
+const esTunel = u => u.protocol === 'https:' && !u.port && /^[a-z0-9-]+\.trycloudflare\.com$/.test(u.hostname);
 /** URL del panel móvil a partir del texto de un QR, o null si no es de VIGIA. */
 function direccionDeQr(texto) {
   let u;
   try { u = new URL(String(texto).trim()); } catch { return null; }
-  if (!/^https?:$/.test(u.protocol) || u.pathname !== '/movil' || u.username || u.password || !esRedLocal(u.hostname)) return null;
+  if (!/^https?:$/.test(u.protocol) || u.pathname !== '/movil' || u.username || u.password || !(esRedLocal(u.hostname) || esTunel(u))) return null;
   const codigo = new URLSearchParams(u.hash.slice(1)).get('c') || '';
   if (codigo && !/^[A-Z0-9]{6,20}$/.test(codigo)) return null;
   return { host: u.host, url: `${u.protocol}//${u.host}/movil${codigo ? '#c=' + codigo : ''}` };
@@ -31,6 +34,7 @@ function direccionAMano(texto) {
   const t = texto.trim().replace(/^https?:\/\//i, '').split('/')[0];
   let u;
   try { u = new URL(`http://${t}`); } catch { return null; }
+  if (/\.trycloudflare\.com$/i.test(u.hostname)) return direccionDeQr(`https://${u.host}/movil`);
   if (!t || !esRedLocal(u.hostname)) return null;
   return direccionDeQr(`http://${u.hostname}:${u.port || (/:80$/.test(t) ? 80 : 5000)}/movil`);
 }
@@ -59,7 +63,8 @@ function pintarAulas() {
   }));
 }
 function ir(destino) {
-  guardarAulas([{ host: destino.host, ts: Date.now() }, ...leerAulas().filter(a => a.host !== destino.host)]);
+  // La dirección del túnel cambia en cada clase: no sirve recordarla.
+  if (!destino.url.startsWith('https://')) guardarAulas([{ host: destino.host, ts: Date.now() }, ...leerAulas().filter(a => a.host !== destino.host)]);
   location.href = destino.url;
 }
 function mensaje(t) { $('mensaje').textContent = t; $('mensaje').hidden = !t; }
@@ -162,7 +167,7 @@ $('manual').onsubmit = e => {
   e.preventDefault();
   const destino = direccionAMano($('direccion').value);
   if (destino) ir(destino);
-  else mensaje('Escribe la dirección del equipo del profesor, por ejemplo 192.168.1.2:5000.');
+  else mensaje('Escribe la dirección del equipo del profesor, por ejemplo 192.168.1.2:5000 o la que termina en trycloudflare.com.');
 };
 pintarAulas();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

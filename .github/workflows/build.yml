@@ -26,6 +26,7 @@ jobs:
           python test_streaming.py -v
           python test_chat.py -v
           python test_movil.py -v
+          python test_tunel.py -v
 
   test-windows:
     runs-on: windows-latest
@@ -42,6 +43,7 @@ jobs:
         run: |
           python test_platform_utils.py -v
           python test_movil.py -v
+          python test_tunel.py -v
 
   # ── Build Linux (.deb) ─────────────────────────────────────────────────────
   build-linux:

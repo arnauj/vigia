@@ -1,0 +1,35 @@
+name: VIGIA - Acceso desde cualquier red
+
+# Prueba el túnel de verdad: descarga cloudflared y entra por Internet.
+on:
+  push:
+    paths: ['tunel.py', 'movil.py', 'test_tunel_real.py', '.github/workflows/tunel.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tunel:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install flask flask-socketio simple-websocket "python-socketio[client]" websocket-client mss Pillow playwright
+      - run: python test_tunel.py -v
+      - run: python test_tunel_real.py capturas
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Linux'
+        with:
+          name: capturas
+          path: capturas
+          if-no-files-found: ignore

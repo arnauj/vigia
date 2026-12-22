@@ -198,6 +198,9 @@ function ordenados() {
 }
 
 // ── Conexión ─────────────────────────────────────────────────────────────────
+// Por el túnel (otra red) el equipo del alumno no es alcanzable: ni se intenta
+// el vídeo directo, las imágenes van por el servidor.
+const FUERA = location.protocol === 'https:';
 const socket = io({ transports: ['websocket'], autoConnect: false, reconnectionDelayMax: 3000 });
 
 function verMiniaturas() { return !document.hidden && !vivo && vista === 'alumnos'; }
@@ -223,6 +226,7 @@ socket.on('disconnect', () => {
   if (vivo) { aviso('Se perdió la conexión con el servidor.', true); cerrarVivo(); }
 });
 socket.on('acceso_denegado', () => location.reload());
+socket.on('connect_error', e => { if (/reject/i.test(e.message)) location.reload(); });   // ya no está vinculado
 document.addEventListener('visibilitychange', () => {
   // El teléfono congela la página al bloquearse: reconectar en cuanto vuelve,
   // sin esperar al siguiente reintento.
@@ -814,7 +818,7 @@ class Vivo {
 
   // ── Vídeo WebRTC, con los JPEG del servidor como respaldo ──
   async conectar() {
-    if (typeof RTCPeerConnection === 'undefined' || alumnos[this.sid]?.webrtc === false) return;
+    if (FUERA || typeof RTCPeerConnection === 'undefined' || alumnos[this.sid]?.webrtc === false) return;
     let pc;
     try { pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' }); } catch { return; }
     this.pc = pc;
@@ -1397,7 +1401,8 @@ async function arrancar() {
       _estado = await estado();
       if (!_estado.vinculado) error = 'El navegador no guarda las cookies de VIGIA. Ábrelo fuera del modo privado.';
     }
-  } catch (e) { error = e instanceof TypeError ? 'No se pudo hablar con el servidor. Comprueba la red Wi-Fi.' : e.message; }
+  } catch (e) { error = e instanceof TypeError ? FUERA ? 'No se pudo hablar con el equipo del profesor. Comprueba que VIGIA sigue abierto y tiene activado el acceso desde cualquier red.'
+    : 'No se pudo hablar con el equipo del profesor. Comprueba que el móvil está en la misma Wi-Fi o activa en VIGIA el acceso desde cualquier red.' : e.message; }
   $('vincular').hidden = _estado.vinculado;
   $('app').hidden = !_estado.vinculado;
   if (_estado.vinculado) { irA('alumnos'); pintarAlumnos(); socket.connect(); return; }

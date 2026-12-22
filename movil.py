@@ -4,7 +4,8 @@ El panel manda órdenes a los equipos del aula, así que solo pueden usarlo:
   - el propio equipo del profesor (conexión local), y
   - los dispositivos que el profesor ha vinculado leyendo un código QR.
 
-El QR contiene http://IP:PUERTO/movil#c=CÓDIGO. El código es de un solo uso,
+El QR contiene http://IP:PUERTO/movil#c=CÓDIGO, o la dirección https del
+túnel (tunel.py) si el móvil está en otra red. El código es de un solo uso,
 caduca a los pocos minutos y se cambia por una clave propia del dispositivo,
 que viaja en una cookie HttpOnly. En disco solo se guarda el hash de la clave.
 """
@@ -68,7 +69,8 @@ class Dispositivos:
                          'creado': int(d.get('creado') or 0),
                          'visto': int(d.get('visto') or 0)}
                 for i, d in datos.items()
-                if isinstance(d, dict) and isinstance(d.get('hash'), str)}
+                # Los del túnel no sobreviven a su dirección: ver olvidar_temporales.
+                if isinstance(d, dict) and isinstance(d.get('hash'), str) and not d.get('temporal')}
 
     def _guardar(self):
         try:
@@ -103,8 +105,11 @@ class Dispositivos:
                 del self._fallos[otra]
         return len(self._fallos.get(ip, ())) >= _MAX_FALLOS
 
-    def canjear(self, codigo, nombre, ip=''):
-        """(clave para la cookie, None) o (None, motivo)."""
+    def canjear(self, codigo, nombre, ip='', temporal=False):
+        """(clave para la cookie, None) o (None, motivo).
+
+        temporal: vinculado por el túnel. La cookie es de esa dirección, que
+        desaparece al cerrarlo, así que el permiso también."""
         with self._lock:
             if self._bloqueada(ip):
                 return None, 'Demasiados intentos. Espera unos minutos.'
@@ -123,6 +128,8 @@ class Dispositivos:
                 del self._lista[min(self._lista, key=lambda i: self._lista[i]['visto'])]
             self._lista[ident] = {'nombre': nombre, 'hash': _hash(clave),
                                   'creado': ahora, 'visto': ahora}
+            if temporal:
+                self._lista[ident]['temporal'] = True
             self._guardar()
             return f'{ident}.{clave}', None
 
@@ -147,8 +154,13 @@ class Dispositivos:
     def listar(self, conectados=()):
         with self._lock:
             return [{'id': i, 'nombre': d['nombre'], 'creado': d['creado'],
-                     'visto': d['visto'], 'conectado': i in conectados}
+                     'visto': d['visto'], 'conectado': i in conectados,
+                     'fuera': bool(d.get('temporal'))}
                     for i, d in sorted(self._lista.items(), key=lambda x: -x[1]['creado'])]
+
+    def temporales(self):
+        with self._lock:
+            return [i for i, d in self._lista.items() if d.get('temporal')]
 
     def revocar(self, ident):
         with self._lock:
@@ -231,6 +243,24 @@ def mismo_origen(environ):
     return urlsplit(origen).netloc.lower() == environ.get('HTTP_HOST', '').lower()
 
 
+def por_tunel(environ):
+    """La petición viene de Internet por el túnel de tunel.py.
+
+    cloudflared la entrega desde 127.0.0.1, pero Cloudflare añade siempre estas
+    cabeceras y conserva el Host público. Falsificarlas solo quita permisos."""
+    host = environ.get('HTTP_HOST', '').split(':')[0].lower().rstrip('.')
+    return (host.endswith('.trycloudflare.com')
+            or any(c in environ for c in ('HTTP_CF_RAY', 'HTTP_CF_CONNECTING_IP', 'HTTP_CDN_LOOP')))
+
+
+def ip_cliente(environ):
+    """Dirección de quien llama. La cabecera solo vale si la pone el túnel."""
+    ip = environ.get('REMOTE_ADDR') or ''
+    if por_tunel(environ) and es_loopback(ip):
+        return environ.get('HTTP_CF_CONNECTING_IP') or 'túnel'
+    return ip
+
+
 def _host_propio(environ):
     """El Host pedido es este equipo por su nombre local o una IP suya.
 
@@ -246,6 +276,10 @@ def _host_propio(environ):
 
 def es_local(environ):
     """La petición nace en el propio equipo del profesor."""
+    # Nada que llegue por un túnel o un proxy es de este equipo, aunque la
+    # conexión salga de 127.0.0.1.
+    if por_tunel(environ) or 'HTTP_X_FORWARDED_FOR' in environ:
+        return False
     ip = environ.get('REMOTE_ADDR')
     # Los servidores WSGI siempre ponen REMOTE_ADDR; solo falta en el cliente
     # de pruebas de Flask-SocketIO, que llama dentro del mismo proceso.

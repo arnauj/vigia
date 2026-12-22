@@ -166,10 +166,24 @@ def main():
                 foto('lector')
                 # Lo que no es de VIGIA no se abre.
                 malas = m.evaluate('''['https://malo.example/movil#c=ABCDEFGH', 'http://8.8.8.8/movil', 'http://192.168.1.2:5000/otra',
-                    'javascript:alert(1)', 'http://192.168.1.2@malo.example/movil', 'hola', 'http://192.168.1.2:5000/movil#c=<x>'].map(direccionDeQr)''')
-                assert malas == [None] * 7, malas
+                    'javascript:alert(1)', 'http://192.168.1.2@malo.example/movil', 'hola', 'http://192.168.1.2:5000/movil#c=<x>',
+                    'http://a-b.trycloudflare.com/movil', 'https://a.trycloudflare.com.malo.example/movil', 'https://malo-trycloudflare.com/movil', 'https://a.trycloudflare.com:8443/movil'].map(direccionDeQr)''')
+                assert malas == [None] * 11, malas
                 assert m.evaluate("[direccionAMano('192.168.1.2').url, direccionAMano('http://10.0.0.5:8080/').url, direccionAMano('google.com')]") == \
                     ['http://192.168.1.2:5000/movil', 'http://10.0.0.5:8080/movil', None]
+                assert m.evaluate("[direccionDeQr('https://uno-dos.trycloudflare.com/movil#c=ABCDEFGH').url, direccionAMano('uno-dos.trycloudflare.com').url]") == \
+                    ['https://uno-dos.trycloudflare.com/movil#c=ABCDEFGH', 'https://uno-dos.trycloudflare.com/movil']
+                # Acceso desde otra red: el QR pasa a llevar la dirección del túnel.
+                with patch.object(server._tunel, 'iniciar', lambda puerto: None):
+                    panel.click('label[for=movil-tunel]')
+                    for estado in ({'estado': 'descargando', 'progreso': 40}, {'estado': 'activo', 'url': 'https://uno-dos.trycloudflare.com'}):
+                        server.socketio.emit('movil_tunel', estado, to='equipo_profesor')
+                    panel.wait_for_function("document.getElementById('movil-url').textContent === 'https://uno-dos.trycloudflare.com/movil'")
+                    assert panel.locator('#movil-ip option').count() == 2
+                    if CAPTURAS:
+                        panel.screenshot(path=f'{CAPTURAS}/panel-tunel.png')
+                    panel.select_option('#movil-ip', ips[0])
+                    video_con(panel.locator('#movil-qr').screenshot(), camara)
                 m.tap('#leer')
                 m.wait_for_url(f'http://{ips[0]}:{port}/movil', timeout=20000)
                 m.wait_for_selector('.tarjeta')
