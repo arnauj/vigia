@@ -250,7 +250,8 @@ cat > "$SERVER_BUILD_DIR/DEBIAN/postrm" <<'EOF'
 case "$1" in
     remove|purge)
         rm -rf /opt/vigia-server 2>/dev/null || true
-        [ "$1" = purge ] && rm -f /etc/vigia/servidor.key
+        # Con «if»: un «[ … ] &&» falso como última orden hace fallar la desinstalación.
+        if [ "$1" = purge ]; then rm -f /etc/vigia/servidor.key; fi
         ;;
 esac
 EOF
