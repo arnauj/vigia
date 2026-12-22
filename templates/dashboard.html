@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>VIGIA {{ vigia_version }} — Panel del Profesor</title>
-  <link rel="icon" href="/img/icon-192.png" type="image/png" />
+  <link rel="icon" href="/img/icon-192.png?v={{ vigia_version }}" type="image/png" />
   <link rel="manifest" href="/manifest.json" />
   <!-- Color de la barra de título de Chrome --app; aplicarTema() lo cambia -->
   <meta name="theme-color" content="{{ '#ffffff' if panel_settings.theme == 'light' else '#141619' }}" />
@@ -178,12 +178,7 @@
       z-index: 50;
     }
     .brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 14px; }
-    .brand-mark {
-      width: 32px; height: 32px; border-radius: 8px; flex: 0 0 auto;
-      background: var(--accent-fill); color: var(--on-accent);
-      display: flex; align-items: center; justify-content: center;
-    }
-    .brand-mark svg { width: 18px; height: 18px; }
+    .brand-mark { width: 34px; height: 34px; flex: 0 0 auto; }
     .brand-name { font-size: 16px; font-weight: 700; letter-spacing: .06em; }
     #update-notice {
       background: var(--accent-soft); color: var(--text); border-radius: 8px;
@@ -1571,7 +1566,7 @@
 <!-- ── Barra lateral: marca, acciones para toda la clase, servidor y tema ── -->
 <aside id="sidebar">
   <div class="brand">
-    <span class="brand-mark"><i data-lucide="eye"></i></span>
+    <img class="brand-mark" src="/img/icon-192.png?v={{ vigia_version }}" alt="" />
     <span class="brand-name">VIGIA</span>
     <span class="brand-version">{{ vigia_version }}</span>
   </div>
