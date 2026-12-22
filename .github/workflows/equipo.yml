@@ -4,7 +4,7 @@ name: VIGIA - Bloqueo y consola en un equipo real
 on:
   push:
     branches-ignore: [master, main]
-    paths: ['client.py', 'vigia_*.py', 'platform_utils.py', 'test_equipo_real.py', 'build_debs.sh', 'vigia-client.iss', '.github/workflows/equipo.yml']
+    paths: ['client.py', 'vigia_*.py', 'platform_utils.py', 'test_equipo_real.py', 'test_consola.py', 'build_debs.sh', 'vigia-client.iss', '.github/workflows/equipo.yml']
   workflow_dispatch:
 
 permissions:
