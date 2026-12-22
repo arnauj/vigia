@@ -174,6 +174,8 @@ class DePuntaAPunta(unittest.TestCase):
 
     def setUp(self):
         server._bloqueados.clear()
+        self.conexiones = []
+        self.addCleanup(self.desconectar)
         for p in (patch.object(server, '_firmante', vigia_firma.Firmante([os.path.join(self.tmp.name, 'k')])),
                   patch.object(vigia_agente, 'PERIODO', .1)):
             p.start()
@@ -184,10 +186,18 @@ class DePuntaAPunta(unittest.TestCase):
             self.panel.on(e, lambda d, e=e: self.ev.append((e, d)))
         self.panel.call('register_teacher')
 
+    def desconectar(self):
+        # A la vez: cada cierre espera unos segundos a que acabe su hilo.
+        hilos = [threading.Thread(target=c.disconnect) for c in self.conexiones]
+        for h in hilos:
+            h.start()
+        for h in hilos:
+            h.join()
+
     def conectar(self):
         c = socketio.Client(reconnection=False)
         c.connect(self.url, transports=['websocket'])
-        self.addCleanup(c.disconnect)
+        self.conexiones.append(c)
         return c
 
     def alumno(self, **caps):
@@ -203,7 +213,7 @@ class DePuntaAPunta(unittest.TestCase):
         a = vigia_agente.Agente(_Sistema(), self.pin)
         threading.Thread(target=a.mantener, daemon=True).start()
         a.sio.connect(self.url, transports=['websocket'])
-        self.addCleanup(a.sio.disconnect)
+        self.conexiones.append(a.sio)
         self.esperar(lambda: any(d['listo'] for d in server._agentes.values()), 5)
         return a
 
@@ -269,7 +279,7 @@ class DePuntaAPunta(unittest.TestCase):
             f.write(vigia_firma.Firmante([os.path.join(self.tmp.name, 'otra')]).publica())
         ag = vigia_agente.Agente(_Sistema(), self.pin)
         ag.sio.connect(self.url, transports=['websocket'])
-        self.addCleanup(ag.sio.disconnect)
+        self.conexiones.append(ag.sio)
         self.esperar(lambda: server._agentes)
         time.sleep(.3)
         self.assertIn('otro servidor', self.panel.call('consola_abrir', {'sid': sid, 'como': 'admin'})['aviso'])
@@ -277,7 +287,7 @@ class DePuntaAPunta(unittest.TestCase):
         self.assertIn('antiguo', self.panel.call('consola_abrir', {'sid': viejo, 'como': 'usuario'})['error'])
 
     def test_codigo_y_carpeta(self):
-        fallo = 'cd {} && dir nada-de-nada' if os.name == 'nt' else 'cd {} && ls nada-de-nada'
+        fallo = 'cd /d {} && dir nada-de-nada' if os.name == 'nt' else 'cd {} && ls nada-de-nada'
         carpeta = os.path.realpath(self.tmp.name)
         _out, err, codigo, cwd = platform_utils.run_shell(fallo.format(carpeta), os.getcwd())
         self.assertNotEqual(codigo, 0)
