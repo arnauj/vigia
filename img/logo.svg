@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Logotipo de VIGIA. Los PNG y el ICO salen de aquí: python3 img/generar.py -->
+  <rect width="512" height="512" rx="116" fill="#c5d8f6"/>
+  <path d="M52 256C104 166 174 120 256 120s152 46 204 136c-52 90-122 136-204 136S104 346 52 256Z" fill="#fffdf8"/>
+  <circle cx="256" cy="256" r="98" fill="#a9dcc3"/>
+  <circle cx="256" cy="256" r="50" fill="#46557a"/>
+  <circle cx="282" cy="230" r="17" fill="#fffdf8"/>
+</svg>

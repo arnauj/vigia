@@ -54,6 +54,8 @@ cp "$SCRIPT_DIR/templates/"* "$SERVER_BUILD_DIR/opt/vigia-server/templates/"
 cp "$SCRIPT_DIR/img/logo2.png" "$SERVER_BUILD_DIR/opt/vigia-server/img/"
 cp "$SCRIPT_DIR/img/logo2_mini.png" "$SERVER_BUILD_DIR/opt/vigia-server/img/"
 cp "$SCRIPT_DIR/img/logo2_mini.png" "$SERVER_BUILD_DIR/usr/share/pixmaps/vigia-server.png"
+# En hicolor manda sobre pixmaps, y Plasma renueva así el icono que tenía guardado.
+install -D -m 644 "$SCRIPT_DIR/img/logo.svg" "$SERVER_BUILD_DIR/usr/share/icons/hicolor/scalable/apps/vigia-server.svg"
 # Alias ocultos para fijar VIGIA en el gestor de tareas de KDE: en Wayland la
 # ventana de Chrome --app se llama chrome-localhost__-Default, no «vigia».
 mkdir -p "$SERVER_BUILD_DIR/usr/share/applications"
@@ -281,6 +283,8 @@ cp "$SCRIPT_DIR/vigia_ui.py"        "$CLIENT_BUILD_DIR/opt/vigia-client/"
 cp "$SCRIPT_DIR"/ui/*.html "$SCRIPT_DIR"/ui/*.css "$SCRIPT_DIR"/ui/*.js "$CLIENT_BUILD_DIR/opt/vigia-client/ui/"
 cp "$SCRIPT_DIR/img/logo2_mini.png" "$CLIENT_BUILD_DIR/opt/vigia-client/img/"
 cp "$SCRIPT_DIR/img/logo2_mini.png" "$CLIENT_BUILD_DIR/usr/share/pixmaps/vigia-client.png"
+# En hicolor manda sobre pixmaps, y Plasma renueva así el icono que tenía guardado.
+install -D -m 644 "$SCRIPT_DIR/img/logo.svg" "$CLIENT_BUILD_DIR/usr/share/icons/hicolor/scalable/apps/vigia-client.svg"
 
 # Wheels Python PUROS para instalación offline (válidos en cualquier Python 3)
 echo "Construyendo wheels Python puros para cliente (instalación offline)..."
