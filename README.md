@@ -42,7 +42,8 @@
 
 ## Novedades de la versión 1.5.2
 
-- **Corregido:** desinstalar el servidor en Linux fallaba con «postrm … exit status 1».
+- **Corregido:** desinstalar el servidor en Linux fallaba con «postrm … exit status 1». Si te ha pasado, instala esta versión encima y ya podrás quitarla.
+- Instrucciones de instalación en Linux que evitan el aviso final de `apt` sobre el usuario `_apt`.
 
 ## Novedades de la versión 1.5.1
 
@@ -290,20 +291,22 @@ Descarga el instalador correspondiente desde los botones de arriba y ejecútalo.
 
 ### Linux (Debian / Ubuntu / Kubuntu)
 
-Los paquetes `.deb` están en [`dist/`](dist/). Descárgalos desde los botones de arriba.
+Copia la orden en una terminal: descarga el paquete y lo instala. Sirve también para actualizar.
+
+> Si prefieres instalar un `.deb` que ya tienes en Descargas, `apt` termina con el aviso «La descarga se realiza sin aislamiento como root…». No es un error: `apt` no puede leer tu carpeta personal sin permisos de administrador. Para que no salga: `sudo apt -o APT::Sandbox::User=root install ./paquete.deb`
 
 **En el equipo del profesor (servidor):**
 
 ```bash
-sudo apt install ./vigia-server_1.5.2_amd64.deb
+cd /tmp && wget -O vigia-server_1.5.2_amd64.deb https://github.com/arnauj/vigia/releases/download/v1.5.2/vigia-server_1.5.2_amd64.deb && sudo apt install ./vigia-server_1.5.2_amd64.deb
 ```
 
-Aparece **VIGIA Servidor** en el menú de inicio. El servidor arranca automáticamente al iniciar sesión.
+Aparece **VIGIA Servidor** en el menú de inicio; ábrelo desde ahí al empezar la clase.
 
 **En los equipos de los alumnos (cliente):**
 
 ```bash
-sudo apt install ./vigia-client_1.5.2_all.deb
+cd /tmp && wget -O vigia-client_1.5.2_all.deb https://github.com/arnauj/vigia/releases/download/v1.5.2/vigia-client_1.5.2_all.deb && sudo apt install ./vigia-client_1.5.2_all.deb
 ```
 
 Durante la instalación se pedirá la IP del servidor (se sugiere automáticamente). El cliente arranca solo al iniciar sesión.
