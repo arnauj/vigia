@@ -24,6 +24,21 @@ jobs:
       - run: bash build_debs.sh
       - run: sudo apt-get update -qq; sudo modprobe uinput || (sudo apt-get install -y linux-modules-extra-$(uname -r) && sudo modprobe uinput)
       - run: python test_equipo_real.py
+      - name: Instalar, quitar, reinstalar y purgar los dos paquetes
+        run: |
+          set -ex
+          export DEBIAN_FRONTEND=noninteractive
+          servidor=$(ls ./dist/vigia-server_*.deb) cliente=$(ls ./dist/vigia-client_*.deb)
+          sudo -E apt-get install -y --no-install-recommends "$servidor"
+          clave=$(sudo cat /etc/vigia/servidor.key)
+          sudo -E apt-get remove -y vigia-server vigia-client
+          test ! -e /opt/vigia-server -a ! -e /opt/vigia-client
+          # La clave se conserva: los alumnos siguen vinculados al reinstalar.
+          sudo -E apt-get install -y --no-install-recommends "$servidor" "$cliente"
+          test "$clave" = "$(sudo cat /etc/vigia/servidor.key)"
+          sudo -E apt-get purge -y vigia-server vigia-client
+          test ! -e /etc/vigia/servidor.key
+          test -z "$(dpkg --audit)"
       - if: always()
         run: sudo journalctl -u vigia-agente -u vigia-input --no-pager | tail -80
 

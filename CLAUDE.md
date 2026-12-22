@@ -33,7 +33,7 @@ python3 client.py [ip_servidor] [puerto]
 bash instalar.sh                               # Instalador gráfico tkinter (servidor o cliente)
 bash instalar_servidor.sh                      # Instala deps Python + desktop (sin arranque automático)
 bash instalar_cliente.sh [IP_DEL_SERVIDOR]     # Idem para alumnos; auto-detecta X.X.X.2 si no se pasa IP
-bash build_debs.sh                             # Genera dist/vigia-server_1.5.1_amd64.deb y vigia-client_1.5.1_all.deb
+bash build_debs.sh                             # Genera dist/vigia-server_1.5.2_amd64.deb y vigia-client_1.5.2_all.deb
 ```
 
 ## Architecture
@@ -617,12 +617,12 @@ test_remote_control.py ───────────────────
 
 build_debs.sh ──────────────────────────────────────────────────────
   Script principal de empaquetado. Genera dos .deb en dist/:
-  - vigia-server_1.5.1_amd64.deb  → instala en /opt/vigia-server/
+  - vigia-server_1.5.2_amd64.deb  → instala en /opt/vigia-server/
       postinst: recrea el venv (--system-site-packages), instala solo lo
       que falte (wheels puros → red → aviso, nunca aborta), crea desktop
       en /usr/share/applications/ y retira el antiguo servicio systemd
       (el servidor ya NO arranca solo: se abre desde el menú).
-  - vigia-client_1.5.1_all.deb   → instala en /opt/vigia-client/
+  - vigia-client_1.5.2_all.deb   → instala en /opt/vigia-client/
       usa debconf para preguntar la IP del servidor durante la instalación.
       postinst: idem venv + deps, habilita ydotoold (Wayland), crea
       desktop + XDG autostart GLOBAL (/etc/xdg/autostart: se abre solo al
@@ -776,11 +776,11 @@ para paquetes Python puros (sus wheels `py3-none-any` valen en cualquier Python)
 ## Packaging
 
 ```bash
-bash build_debs.sh   # genera dist/vigia-server_1.5.1_amd64.deb y vigia-client_1.5.1_all.deb
+bash build_debs.sh   # genera dist/vigia-server_1.5.2_amd64.deb y vigia-client_1.5.2_all.deb
 
 # Instalar
-sudo apt install ./dist/vigia-server_1.5.1_amd64.deb
-sudo apt install ./dist/vigia-client_1.5.1_all.deb
+sudo apt install ./dist/vigia-server_1.5.2_amd64.deb
+sudo apt install ./dist/vigia-client_1.5.2_all.deb
 
 # Desinstalar
 sudo dpkg -r vigia-server
@@ -801,14 +801,14 @@ El servidor se instala en `/opt/vigia-server/`. El cliente en `/opt/vigia-client
 bash build_debs.sh
 ```
 
-Esto garantiza que `dist/vigia-server_1.5.1_amd64.deb` y `dist/vigia-client_1.5.1_all.deb` estén siempre sincronizados con el código fuente.
+Esto garantiza que `dist/vigia-server_1.5.2_amd64.deb` y `dist/vigia-client_1.5.2_all.deb` estén siempre sincronizados con el código fuente.
 
 ### Qué cambios afectan a qué paquete
 
 | Archivo/componente modificado | Paquete a regenerar |
 |---|---|
-| `server.py`, `movil.py`, `tunel.py`, `vigia-launcher.py`, `templates/`, `static/`, `instalar_servidor.sh`, `img/` | `vigia-server_1.5.1_amd64.deb` |
-| `client.py`, `vigia_agente.py`, `vigia_terminal.py`, `vigia_bloqueo_win.py`, `vigia_overlay.py`, `vigia_input.py`, `vigia_ui.py`, `ui/`, `instalar_cliente.sh` | `vigia-client_1.5.1_all.deb` |
+| `server.py`, `movil.py`, `tunel.py`, `vigia-launcher.py`, `templates/`, `static/`, `instalar_servidor.sh`, `img/` | `vigia-server_1.5.2_amd64.deb` |
+| `client.py`, `vigia_agente.py`, `vigia_terminal.py`, `vigia_bloqueo_win.py`, `vigia_overlay.py`, `vigia_input.py`, `vigia_ui.py`, `ui/`, `instalar_cliente.sh` | `vigia-client_1.5.2_all.deb` |
 | `platform_utils.py`, `vigia_firma.py`, `screen_capture.py`, `kwin_info.py`, `pipewire_capture.py` o cualquier cambio global | **Ambos** paquetes |
 
 > Nunca entregar ni documentar un cambio sin haber ejecutado `bash build_debs.sh` y verificado que los `.deb` de `dist/` se han actualizado correctamente.
