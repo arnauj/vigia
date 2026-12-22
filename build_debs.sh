@@ -47,6 +47,7 @@ cp "$SCRIPT_DIR/vigia_version.py" "$SERVER_BUILD_DIR/opt/vigia-server/"
 cp "$SCRIPT_DIR/streaming.py" "$SERVER_BUILD_DIR/opt/vigia-server/"
 cp "$SCRIPT_DIR/movil.py" "$SERVER_BUILD_DIR/opt/vigia-server/"
 cp "$SCRIPT_DIR/tunel.py" "$SERVER_BUILD_DIR/opt/vigia-server/"
+cp "$SCRIPT_DIR/vigia_firma.py" "$SERVER_BUILD_DIR/opt/vigia-server/"
 cp -r "$SCRIPT_DIR/static" "$SERVER_BUILD_DIR/opt/vigia-server/"
 cp "$SCRIPT_DIR/pipewire_capture.py" "$SERVER_BUILD_DIR/opt/vigia-server/"
 cp "$SCRIPT_DIR/templates/"* "$SERVER_BUILD_DIR/opt/vigia-server/templates/"
@@ -93,7 +94,7 @@ Architecture: amd64
 Maintainer: VIGIA
 Section: education
 Priority: optional
-Depends: python3, python3-venv, python3-flask, python3-flask-socketio, python3-socketio, python3-engineio, python3-pil, kde-spectacle, qt6-wayland, libkf6config-bin | libkf5config-bin, xdg-desktop-portal, xdg-desktop-portal-kde
+Depends: python3, python3-venv, python3-flask, python3-flask-socketio, python3-socketio, python3-engineio, python3-pil, python3-cryptography, kde-spectacle, qt6-wayland, libkf6config-bin | libkf5config-bin, xdg-desktop-portal, xdg-desktop-portal-kde
 Recommends: python3-simple-websocket, python3-gi, python3-dbus, python3-gst-1.0, gstreamer1.0-pipewire, gstreamer1.0-plugins-base, gir1.2-gstreamer-1.0, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, libwebkit2gtk-4.1-0, libgtk-3-0, chromium-browser | chromium | google-chrome-stable
 Description: VIGIA Server - Classroom Monitoring System (Teacher)
  VIGIA allows teachers to monitor student screens in real-time.
@@ -168,6 +169,13 @@ else
     echo "    Instala manualmente: sudo apt install python3-flask python3-flask-socketio python3-pil"
 fi
 
+# ── Clave con la que se firman las órdenes a los alumnos ─────
+# Una para todo el equipo: la usa cualquier profesor que abra VIGIA aquí. Los
+# alumnos solo obedecen a esta, así que se conserva al actualizar y desinstalar.
+mkdir -p /etc/vigia
+[ -s /etc/vigia/servidor.key ] || python3 -c 'import os; print(os.urandom(32).hex())' > /etc/vigia/servidor.key
+chmod 644 /etc/vigia/servidor.key
+
 # ── Acceso directo en el menú inicio ─────────────────────────
 APPS_DIR=/usr/share/applications
 cat > "$APPS_DIR/vigia-server.desktop" <<EOD
@@ -240,6 +248,7 @@ cat > "$SERVER_BUILD_DIR/DEBIAN/postrm" <<'EOF'
 case "$1" in
     remove|purge)
         rm -rf /opt/vigia-server 2>/dev/null || true
+        [ "$1" = purge ] && rm -f /etc/vigia/servidor.key
         ;;
 esac
 EOF
@@ -267,6 +276,7 @@ cp "$SCRIPT_DIR/desktop_session.py" "$CLIENT_BUILD_DIR/opt/vigia-client/"
 cp "$SCRIPT_DIR/streaming.py"       "$CLIENT_BUILD_DIR/opt/vigia-client/"
 cp "$SCRIPT_DIR/pipewire_capture.py" "$CLIENT_BUILD_DIR/opt/vigia-client/"
 cp "$SCRIPT_DIR/vigia_input.py"     "$CLIENT_BUILD_DIR/opt/vigia-client/"
+cp "$SCRIPT_DIR"/vigia_{agente,firma,terminal}.py "$CLIENT_BUILD_DIR/opt/vigia-client/"
 cp "$SCRIPT_DIR/vigia_ui.py"        "$CLIENT_BUILD_DIR/opt/vigia-client/"
 cp "$SCRIPT_DIR"/ui/*.html "$SCRIPT_DIR"/ui/*.css "$SCRIPT_DIR"/ui/*.js "$CLIENT_BUILD_DIR/opt/vigia-client/ui/"
 cp "$SCRIPT_DIR/img/logo2_mini.png" "$CLIENT_BUILD_DIR/opt/vigia-client/img/"
@@ -289,7 +299,7 @@ Architecture: all
 Maintainer: VIGIA
 Section: education
 Priority: optional
-Depends: python3, python3-venv, python3-tk, python3-pil, python3-pil.imagetk, python3-socketio, python3-engineio, python3-websocket, python3-requests, python3-pynput, python3-numpy, xdotool, ydotool, kde-spectacle | grim | gnome-screenshot, python3-gi, python3-dbus, python3-gst-1.0, gstreamer1.0-pipewire, gstreamer1.0-plugins-base, gir1.2-gstreamer-1.0, python3-evdev, python3-aiortc, python3-av, debconf
+Depends: python3, python3-venv, python3-tk, python3-pil, python3-pil.imagetk, python3-socketio, python3-engineio, python3-websocket, python3-requests, python3-pynput, python3-numpy, xdotool, ydotool, kde-spectacle | grim | gnome-screenshot, python3-gi, python3-dbus, python3-gst-1.0, gstreamer1.0-pipewire, gstreamer1.0-plugins-base, gir1.2-gstreamer-1.0, python3-evdev, python3-aiortc, python3-av, python3-cryptography, debconf
 Recommends: xdg-desktop-portal, xdg-desktop-portal-kde, xclip, wl-clipboard, python3-gi-cairo, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, libwebkit2gtk-4.1-0
 Description: VIGIA Client - Classroom Monitoring System (Student)
  VIGIA allows teachers to monitor student screens in real-time.
@@ -392,11 +402,8 @@ fi
 # necesita /dev/uinput para crear el dispositivo virtual que inyecta los eventos.
 modprobe uinput 2>/dev/null || true
 echo uinput > /etc/modules-load.d/vigia-uinput.conf 2>/dev/null || true
-# El alumno en el grupo 'input' permite también el fallback de unidad de usuario
-# de ydotool si la unidad de sistema no estuviera disponible.
-if [ -n "$REAL_USER" ] && [ "$REAL_USER" != "root" ]; then
-  usermod -aG input "$REAL_USER" 2>/dev/null || true
-fi
+# NO añadir al alumno al grupo 'input': podría leer el teclado y competir con
+# el bloqueo por los dispositivos.
 if command -v ydotoold >/dev/null 2>&1; then
   _YDOTOOLD="$(command -v ydotoold)"
   cat > /etc/systemd/system/vigia-ydotoold.service <<UNIT
@@ -451,6 +458,42 @@ if systemctl restart vigia-input.service 2>/dev/null; then
   echo "[OK] Servicio vigia-input habilitado (raton absoluto + bloqueo Wayland)."
 else
   echo "[!] Aviso: no se pudo habilitar vigia-input (raton/bloqueo Wayland limitados)."
+fi
+
+# ── vigia-agente: servicio de administrador (vigia_agente.py) ──
+# Sostiene el bloqueo aunque el alumno mate el cliente, da la consola de
+# administrador al profesor y vuelve a abrir el cliente si alguien lo cierra.
+# Solo obedece al primer servidor que ve: reinstalar olvida el anterior.
+rm -f /etc/vigia/servidor.pub
+cat > /etc/systemd/system/vigia-agente.service <<UNIT
+[Unit]
+Description=Servicio de administrador de VIGIA (bloqueo y consola del profesor)
+After=network.target vigia-input.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=$PYTHON3 $VIGIA_DIR/vigia_agente.py
+Restart=always
+RestartSec=2
+# El cliente y los programas que abre no son del servicio: que le sobrevivan.
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+systemctl daemon-reload 2>/dev/null || true
+systemctl enable vigia-agente.service 2>/dev/null || true
+if systemctl is-active --quiet vigia-agente.service 2>/dev/null; then
+  # Quizá se está actualizando DESDE la consola de VIGIA, que es hija de este
+  # servicio: reiniciarlo ya cortaría la instalación a medias.
+  systemd-run --quiet --on-active=20 systemctl restart vigia-agente.service 2>/dev/null \
+    || systemctl restart vigia-agente.service 2>/dev/null || true
+  echo "[OK] Servicio vigia-agente actualizado."
+elif systemctl start vigia-agente.service 2>/dev/null; then
+  echo "[OK] Servicio vigia-agente habilitado (bloqueo y consola de administrador)."
+else
+  echo "[!] Aviso: no se pudo iniciar vigia-agente (sin consola de administrador)."
 fi
 
 # ── Script lanzador global ────────────────────────────────────
@@ -550,19 +593,11 @@ for _u in $_SESS_USERS; do
   echo "Cliente VIGIA iniciado para $_u."
 done
 
-# ── Sudo sin contraseña (necesario para exec_command remoto y apt) ──
-# Permite al alumno ejecutar comandos del terminal remoto sin prompt de contraseña.
-if [ -n "$REAL_USER" ] && [ "$REAL_USER" != "root" ]; then
-  SUDOERS_FILE="/etc/sudoers.d/vigia-${REAL_USER}"
-  echo "${REAL_USER} ALL=(ALL) NOPASSWD: ALL" > "$SUDOERS_FILE"
-  chmod 0440 "$SUDOERS_FILE"
-  if visudo -c -f "$SUDOERS_FILE" 2>/dev/null; then
-    echo "Sudo sin contraseña configurado para $REAL_USER."
-  else
-    rm -f "$SUDOERS_FILE"
-    echo "Advertencia: no se pudo validar el fichero sudoers; skipping."
-  fi
-fi
+# ── Retirar el sudo sin contraseña de versiones anteriores ──
+# Lo necesitaba la consola remota; ahora la de administrador va por vigia-agente
+# y, con él, un alumno podía parar los servicios y desbloquearse. Si el equipo es
+# también el del profesor, se respeta el del paquete del servidor.
+[ -d /opt/vigia-server ] || rm -f /etc/sudoers.d/vigia-* 2>/dev/null || true
 
 echo "VIGIA Client installed successfully. Server IP: $SERVER_IP"
 EOF
@@ -570,6 +605,11 @@ chmod 755 "$CLIENT_BUILD_DIR/DEBIAN/postinst"
 
 cat > "$CLIENT_BUILD_DIR/DEBIAN/prerm" <<'EOF'
 #!/bin/bash
+# Al actualizar, el agente sigue: puede ser quien está ejecutando dpkg.
+if [ "$1" != upgrade ]; then
+  systemctl disable --now vigia-agente.service 2>/dev/null || true
+  rm -f /etc/systemd/system/vigia-agente.service /etc/vigia/servidor.pub 2>/dev/null || true
+fi
 # Matar instancias del cliente por ruta exacta (evitar matar a dpkg mismo)
 pkill -f "/opt/vigia-client/client\.py" 2>/dev/null || true
 # Parar/eliminar el demonio de input (libera cualquier grab de teclado/ratón)
@@ -580,9 +620,6 @@ systemctl daemon-reload 2>/dev/null || true
 rm -f /etc/xdg/autostart/vigia-alumno.desktop 2>/dev/null || true
 rm -f /usr/share/applications/vigia-client.desktop 2>/dev/null || true
 rm -f /usr/local/bin/vigia-client 2>/dev/null || true
-# Eliminar regla sudoers de vigia
-REAL_USER="${SUDO_USER:-$(logname 2>/dev/null || echo "$USER")}"
-rm -f "/etc/sudoers.d/vigia-${REAL_USER}" 2>/dev/null || true
 EOF
 chmod 755 "$CLIENT_BUILD_DIR/DEBIAN/prerm"
 

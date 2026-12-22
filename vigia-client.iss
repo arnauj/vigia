@@ -15,7 +15,7 @@
 [Setup]
 AppName=VIGIA Client
 #ifndef VigiaVersion
-  #define VigiaVersion "1.4.0"
+  #define VigiaVersion "1.5.0"
 #endif
 AppVersion={#VigiaVersion}
 AppPublisher=VIGIA
@@ -47,18 +47,27 @@ Name: "{group}\Desinstalar VIGIA Client"; Filename: "{uninstallexe}"
 ; necesita el cliente (captura de pantalla + ventanas Tk).
 Root: HKLM; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "VIGIA Client"; ValueData: "{code:GetRunCommand}"; Flags: uninsdeletevalue
 
+[InstallDelete]
+; Reinstalar vuelve a vincular el equipo con el servidor que haya ahora
+Type: files; Name: "{app}\servidor.pub"
+
 [Run]
+; Servicio de administrador (bloqueo y consola del profesor): tarea como SYSTEM
+Filename: "{app}\vigia-cliente.exe"; Parameters: "--agente-instalar"; Flags: runhidden waituntilterminated
 ; Arrancar ya, sin preguntar. runasoriginaluser = en la sesion del usuario real,
 ; no en el contexto elevado del instalador.
 Filename: "wscript.exe"; Parameters: """{app}\vigia-cliente-silent.vbs"" {code:GetServerIP}"; WorkingDir: "{app}"; Flags: nowait runasoriginaluser
 
 [UninstallRun]
+Filename: "{app}\vigia-cliente.exe"; Parameters: "--agente-quitar"; Flags: runhidden waituntilterminated; RunOnceId: "AgenteVigia"
 Filename: "taskkill"; Parameters: "/F /IM vigia-cliente.exe"; Flags: runhidden
 
 [UninstallDelete]
 ; Acceso directo de arranque de versiones anteriores
 Type: files; Name: "{userstartup}\VIGIA Client.lnk"
-Type: filesandordirs; Name: "{commonappdata}\vigia"
+Type: files; Name: "{commonappdata}\vigia\client.conf"
+Type: files; Name: "{app}\servidor.pub"
+Type: files; Name: "{app}\agente.log"
 
 [Code]
 var
@@ -109,6 +118,9 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
 begin
+  { Primero la tarea del agente, que se relanza sola cada minuto }
+  Exec(ExpandConstant('{sys}\schtasks.exe'), '/Delete /TN "VIGIA Agente" /F', '',
+       SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM vigia-cliente.exe', '',
        SW_HIDE, ewWaitUntilTerminated, ResultCode);
   Result := '';

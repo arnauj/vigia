@@ -172,7 +172,7 @@ class TestShutdownSystem(unittest.TestCase):
         mock_run.return_value = MagicMock(returncode=0)
         platform_utils.shutdown_system()
         args = mock_run.call_args[0][0]
-        self.assertIn('shutdown', args)
+        self.assertIn('poweroff', args)
 
     @patch('platform_utils.IS_WINDOWS', True)
     @patch('platform_utils.IS_LINUX', False)

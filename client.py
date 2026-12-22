@@ -11,6 +11,13 @@ import io
 import re
 import json
 
+# El mismo ejecutable es el servicio de administrador (vigia_agente.py). Antes
+# que nada: el resto de este archivo es de la sesión del alumno.
+if __name__ == '__main__' and any(a.startswith('--agente') for a in sys.argv[1:]):
+    import vigia_agente
+    vigia_agente.main(sys.argv[1:])
+    sys.exit(0)
+
 # ---------------------------------------------------------------------------
 # Windows: ejecutar SIEMPRE sin ventana de consola visible.
 # Paso 1: Desconectar la consola heredada (FreeConsole) inmediatamente.
@@ -92,6 +99,7 @@ import ctypes
 import ctypes.util
 import platform_utils
 import screen_capture
+import vigia_terminal
 from streaming import PRESETS, normalize_config, fit_size, FrameWindow, profile_encoder
 
 _stream_cfg = dict(PRESETS['balanced'])
@@ -476,9 +484,6 @@ _VI_ABS_MAX  = 32767
 _VI_TECLADO  = False   # True si el demonio acepta teclas (evita ydotool por tecla)
 _VI_KB_PROBE = 0.0     # último saludo al demonio buscando soporte de teclado
 _ES_WAYLAND  = False   # se resuelve en _init_input()
-
-# ── Terminal remoto: directorio de trabajo persistente ────────────────────────
-_term_cwd = os.path.expanduser('~')   # cwd actual del terminal del profesor
 
 # ── Pizarra overlay (subproceso GTK+Cairo) ────────────────────────────────────
 _overlay_proc = None   # subprocess.Popen del proceso vigia_overlay.py
@@ -910,7 +915,8 @@ _capture_wake = threading.Event()
 _frame_window = FrameWindow()
 _view_options = {}
 _cola_profesor      = queue.Queue(maxsize=2)
-_cola_bloqueo       = queue.Queue(maxsize=10)
+# (bloqueado, lo cubre vigia_agente.py). No es una cola: solo cuenta lo último.
+_bloqueo            = (False, False)
 _cola_mensajes      = queue.Queue(maxsize=20)
 _cola_chat          = queue.Queue(maxsize=100)
 _cola_clipboard_req = queue.Queue(maxsize=1)
@@ -1748,20 +1754,26 @@ def on_do_input(data):
         try: _input_q.put(data, timeout=0.05)
         except queue.Full: pass
 
+# Consola remota con los permisos del alumno; la de administrador, vigia_agente.py.
+_consola = vigia_terminal.Consola(sio)
+
 # ── Eventos Socket.IO ─────────────────────────────────────────────────────────
 @sio.event
 def connect():
+    _consola.reiniciar()
     print(f"[✓] Conectado al servidor.")
     # 'caps' anuncia lo que sabe hacer este alumno; el panel solo emite su
     # pantalla como vídeo si TODOS los destinatarios saben descodificarlo.
     sio.emit('register', {
         'name': f"{platform_utils.get_username()} - {socket.gethostname()}",
-        'caps': {'vstream': _AV_OK, 'webrtc': WEBRTC_OK, 'clipboard': True},
+        'caps': {'vstream': _AV_OK, 'webrtc': WEBRTC_OK, 'clipboard': True, 'consola': True,
+                 'id': platform_utils.machine_key()},
     })
 
 
 @sio.event
 def disconnect(*_args):
+    _consola.reiniciar()
     on_teacher_pointer({})
     on_viewer_stop({})
 
@@ -1869,10 +1881,14 @@ def on_chat_close(_data=None):
     _encolar_chat({'op': 'close'})
 
 @sio.on('lock_screen')
-def on_lock_screen(_data): _cola_bloqueo.put_nowait(True)
+def on_lock_screen(data):
+    global _bloqueo
+    _bloqueo = (True, bool((data or {}).get('agente')))
 
 @sio.on('unlock_screen')
-def on_unlock_screen(_data): _cola_bloqueo.put_nowait(False)
+def on_unlock_screen(_data):
+    global _bloqueo
+    _bloqueo = (False, False)
 
 @sio.on('config_update')
 def on_config_update(data):
@@ -1944,20 +1960,14 @@ def on_teacher_stream_stop(_data=None):
 
 @sio.on('exec_command')
 def on_exec_command(data):
-    global _term_cwd
     cmd = data.get('command', '').strip()
-    cmd_id = data.get('cmd_id', '')
-    if not cmd:
-        return
-    stdout, stderr, returncode, _term_cwd = platform_utils.run_shell(cmd, _term_cwd)
-    sio.emit('command_output', {
-        'cmd_id': cmd_id,
-        'command': cmd,
-        'stdout': stdout[-6000:],
-        'stderr': stderr[-3000:],
-        'returncode': returncode,
-        'cwd': _term_cwd,
-    })
+    if cmd:
+        _consola.ejecutar(cmd, data.get('cmd_id', ''))
+
+@sio.on('consola')
+def on_consola(data):
+    """Terminal interactiva con los permisos del alumno (vigia_terminal.py)."""
+    _consola.recibir(data)
 
 def _tk_clipboard(text=None):
     if not TK_OK:
@@ -3231,6 +3241,17 @@ class _VentanaBloqueo:
                  bg=_T.CARD, fg=_T.MUTED, font=_f(12), justify='center').pack()
         tk.Label(self.top, text='VIGIA', bg=_T.BG, fg=_T.ACCENT,
                  font=_fm(10, 'bold')).place(relx=0.5, rely=0.94, anchor='center')
+        self._filtro = None
+        if platform_utils.IS_WINDOWS:
+            # grab_set_global no detiene Alt+Tab ni la tecla Windows, y la
+            # pantalla completa solo cubre un monitor.
+            import vigia_bloqueo_win
+            self._filtro = vigia_bloqueo_win.Filtro()
+            self.top.attributes('-fullscreen', False)
+            x, y, ancho, alto = vigia_bloqueo_win.escritorio()
+            self.top.geometry(f'{ancho}x{alto}{x:+d}{y:+d}')
+            tarjeta.place(relx=0, rely=0, x=-x + root.winfo_screenwidth() // 2,
+                          y=-y + root.winfo_screenheight() // 2, anchor='center')
         self.top.update(); self.top.focus_force()
         try: self.top.grab_set_global()
         except: self.top.grab_set()
@@ -3244,6 +3265,8 @@ class _VentanaBloqueo:
         if self._vi_grab:
             _agarrar_input(False)
             self._vi_grab = False
+        if self._filtro:
+            self._filtro.quitar()
         self.top.destroy()
 
 class _VentanaPizarra:
@@ -3413,8 +3436,9 @@ def ejecutar_interfaz():
     _ui_init(root)
     v_chat = None
     overlay_activa = False
+    prox_grab = 0
     def check():
-        nonlocal v_prof, v_bloq, v_pizarra, overlay_activa, v_chat
+        nonlocal v_prof, v_bloq, v_pizarra, overlay_activa, v_chat, prox_grab
         try:
             while not _cola_chat.empty():
                 d = _cola_chat.get_nowait()
@@ -3443,13 +3467,19 @@ def ejecutar_interfaz():
             if v_prof:
                 v_prof.fijar_encima(_prof_encima)
                 v_prof.puntero(_teacher_point)
-            while not _cola_bloqueo.empty():
-                if _cola_bloqueo.get_nowait():
-                    if not v_bloq:
-                        v_bloq = _BloqueoHtml()
-                        if not v_bloq.ok:
-                            v_bloq = _VentanaBloqueo(root)
-                elif v_bloq: v_bloq.desbloquear(); v_bloq = None
+            pedido, agente = _bloqueo
+            if platform_utils.IS_WINDOWS and agente:
+                pedido = False      # el velo lo pone el servicio, como SYSTEM
+            if pedido and not v_bloq:
+                v_bloq = _BloqueoHtml()
+                if not v_bloq.ok:
+                    v_bloq = _VentanaBloqueo(root)
+            elif v_bloq and not pedido:
+                v_bloq.desbloquear(); v_bloq = None
+            elif v_bloq and _VIGIA_INPUT is not None and time.monotonic() > prox_grab:
+                # Si vigia-input se reinició, perdió la petición: repetirla.
+                prox_grab = time.monotonic() + 2
+                v_bloq._vi_grab = _VIGIA_INPUT.grab(True)
             if isinstance(v_bloq, _BloqueoHtml) and (
                     _UI_HTML.proc is None or _UI_HTML.proc.poll() is not None):
                 # Se cayó el proceso de las ventanas HTML con la pantalla

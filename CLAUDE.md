@@ -33,7 +33,7 @@ python3 client.py [ip_servidor] [puerto]
 bash instalar.sh                               # Instalador gráfico tkinter (servidor o cliente)
 bash instalar_servidor.sh                      # Instala deps Python + desktop (sin arranque automático)
 bash instalar_cliente.sh [IP_DEL_SERVIDOR]     # Idem para alumnos; auto-detecta X.X.X.2 si no se pasa IP
-bash build_debs.sh                             # Genera dist/vigia-server_1.2.4_amd64.deb y vigia-client_1.2.4_all.deb
+bash build_debs.sh                             # Genera dist/vigia-server_1.5.0_amd64.deb y vigia-client_1.5.0_all.deb
 ```
 
 ## Architecture
@@ -54,12 +54,13 @@ server.py ───────────────────────�
     _student_order  = [clave, …]                 # orden de las tarjetas del panel
     _student_groups = {actual, grupos: {grupo: {clave: nombre visible}}}
                                                  # nombres puestos por el profesor, por grupo
-    _panel_settings = {theme, density}           # apariencia del PANEL (no alumnos)
+    _panel_settings = {theme, size}              # apariencia del PANEL (no alumnos)
   Ajustes del aula: update_class_settings (panel) → class_settings (a todos;
   también al registrarse alumno/panel). Persisten en ~/.config/vigia/aula.json.
-  Apariencia del panel: theme 'dark'|'light' (por defecto dark) y density
-  's'|'m'|'l' (tamaño de tarjeta). update_panel_settings {theme?, density?}
-  (parcial, se fusiona; lo inválido se ignora campo a campo) → panel.json →
+  Apariencia del panel: theme 'dark'|'light' (por defecto dark) y size (ancho
+  de tarjeta en px, 160-720; el antiguo density s/m/l se migra al leer).
+  update_panel_settings {theme?, size?} (parcial, se fusiona; lo inválido se
+  ignora campo a campo) → panel.json →
   panel_settings SOLO a la sala 'professors' (también al registrarse el panel).
   La ruta / pasa panel_settings a la plantilla, que pinta <html data-theme> ya
   con el tema guardado (sin parpadeo); /manifest.json toma sus colores también.
@@ -242,6 +243,34 @@ vigia_ui.py + ui/ ────────────────────�
   Prueba fuera de pantalla: VIGIA_UI_PRUEBA=1 (Gtk.OffscreenWindow + comando
   «evaluar» que devuelve el resultado de un JS).
 
+vigia_agente.py + vigia_firma.py + vigia_terminal.py ───────────────
+  SERVICIO DE ADMINISTRADOR del equipo del alumno: root (systemd vigia-agente)
+  o SYSTEM (tarea «VIGIA Agente», el mismo vigia-cliente.exe con --agente…, que
+  client.py atiende ANTES que nada). Se conecta al servidor por su cuenta y se
+  relaciona con el alumno por platform_utils.machine_key().
+  - BLOQUEO: es del EQUIPO (_bloqueados en server.py), no de la conexión. Lo
+    sostiene el agente cada 3 s; client.py solo pone el velo (Linux) o nada
+    (Windows con agente: velo de vigia_bloqueo_win.py como SYSTEM, ganchos de
+    bajo nivel que descartan lo NO inyectado y directivas para Ctrl+Alt+Supr,
+    guardadas en politicas.json para restaurarlas). Sin red sigue bloqueado; al
+    reiniciar no se recuerda en disco: el servidor lo repite.
+    vigia_input._Grabber: cada CONEXIÓN pide y suelta lo suyo; se suelta cuando
+    no queda ninguna. Agarra también lo que se enchufe después.
+  - FIRMA: Ed25519. El agente fija la clave del primer servidor (servidor.pub)
+    y exige nonce por conexión: sin esto, un alumno que tomara la IP del
+    profesor sería root en toda el aula. NUNCA añadir una orden sin firma ni
+    leer la IP del servidor de la configuración del usuario.
+    /etc/vigia/servidor.key la crea el postinst del servidor.
+  - CONSOLA: vigia_terminal.Consola, la misma en el agente (admin) y en
+    client.py (usuario). Órdenes numeradas (i) para ejecutarlas en orden; la
+    salida va con acuse (sio.call) = contrapresión.
+  - Vuelve a abrir el cliente si falta en la sesión gráfica.
+  - Actualizar desde la propia consola: el postinst reinicia el agente 20 s
+    después (systemd-run) y el prerm no lo para en «upgrade».
+  Al alumno NO se le da sudo sin contraseña ni el grupo input.
+  test_consola.py (de punta a punta, sin tocar el equipo), test_consola_browser.py
+  y test_equipo_real.py (instala de verdad; solo en GitHub Actions, equipo.yml).
+
 vigia-launcher.py ──────────────────────────────────────────────────
   Lanzador principal del panel del profesor. Orden de preferencia:
   1. Chrome/Chromium en modo --app (getDisplayMedia nativo, sin toolbar,
@@ -350,7 +379,7 @@ templates/dashboard.html ──────────────────�
   #count-badge, acciones para toda la clase con atajo S/M/T/V, estado del
   servidor #server-card, selector de tema, Configuración) + #main (#live-badge =
   franja EN DIRECTO con #share-preview, #topbar con estadísticas, buscador y
-  densidad S/M/L, #selection-bar, #grid). A ≤900 px la barra lateral pasa arriba.
+  deslizador de tamaño (.card-size), #selection-bar, #grid). A ≤900 px la barra lateral pasa arriba.
   Tarjeta: captura (.card-screen), nombre + «IP · hora» y 4 botones .card-act
   (ver, controlar, bloquear, más). «Más» abre UN menú compartido #card-menu
   (mensaje, comando, renombrar, apagar) que se coloca junto al botón.
@@ -361,7 +390,7 @@ templates/dashboard.html ──────────────────�
   NUNCA un color literal en un estilo nuevo: se vería mal en uno de los temas.
   Excepciones a propósito (colores de CONTENIDO o sobre fondo siempre oscuro):
   pizarra/#lv-floating-text, velo de bloqueo, vista ampliada y fondo del vídeo.
-  aplicarTema()/elegirTema() y aplicarDensidad()/elegirDensidad(): se aplican y
+  aplicarTema()/elegirTema() y aplicarTamano()/elegirTamano(): se aplican y
   se guardan al momento (barra lateral y Configuración → «Apariencia del
   panel»); no van con Aplicar/Cancelar. data-bs-theme acompaña a data-theme.
   Atajos (manejador en fase de CAPTURA en document): solo sin modal abierto
@@ -403,6 +432,12 @@ templates/dashboard.html ──────────────────�
   Tabulaciones en mensajes: Tab inserta <span style="white-space:pre">\t</span>
   (en listas sangra/desangra) y _protegerTabs() envuelve las sueltas al pegar o
   enviar; client.py conserva \t y &nbsp; (solo colapsa espacios/saltos del HTML).
+  Configuración por PESTAÑAS (.settings-tabs + .settings-panel, elegirPestana):
+  General, Imagen y red, Alumnos, Móvil.
+  TERMINAL: un alumno con caps.consola → xterm.js (#terminal-xterm, _consola);
+  varios → comandos con salida en directo (command_progress) y «Parar». Las
+  teclas van en consola_orden de una en una, esperando el acuse (los eventos se
+  atienden en hilos y se desordenarían). Esc es de la consola, no cierra.
   Modal de Configuración: TODO con las clases comunes (.settings-section, h4 con
   icono, .settings-hint 0.74rem, .settings-row 0.82rem, .settings-btn); nada de
   estilos sueltos o la sección nueva desentona (pasó con «Orden de los alumnos»).
@@ -582,12 +617,12 @@ test_remote_control.py ───────────────────
 
 build_debs.sh ──────────────────────────────────────────────────────
   Script principal de empaquetado. Genera dos .deb en dist/:
-  - vigia-server_1.2.4_amd64.deb  → instala en /opt/vigia-server/
+  - vigia-server_1.5.0_amd64.deb  → instala en /opt/vigia-server/
       postinst: recrea el venv (--system-site-packages), instala solo lo
       que falte (wheels puros → red → aviso, nunca aborta), crea desktop
       en /usr/share/applications/ y retira el antiguo servicio systemd
       (el servidor ya NO arranca solo: se abre desde el menú).
-  - vigia-client_1.2.4_all.deb   → instala en /opt/vigia-client/
+  - vigia-client_1.5.0_all.deb   → instala en /opt/vigia-client/
       usa debconf para preguntar la IP del servidor durante la instalación.
       postinst: idem venv + deps, habilita ydotoold (Wayland), crea
       desktop + XDG autostart GLOBAL (/etc/xdg/autostart: se abre solo al
@@ -619,6 +654,13 @@ build_debs.sh ──────────────────────
 | `remote_frame` | cliente → servidor | Frame HD JPEG durante observación (fallback) |
 | `live_frame` | servidor → dashboard | Retransmisión del frame HD (fallback) |
 | `remote_input` | dashboard → servidor → cliente | Eventos ratón/teclado (fallback Socket.IO) |
+| `register_agente` / `agente_clave` / `agente_listo` | agente ↔ servidor | Presentación, clave pública y si acepta a este servidor |
+| `agente_orden` | servidor → agente | Orden firmada `{m, f}`: bloqueo, apagar, abrir, escribir, tam, cerrar, ejecutar, parar |
+| `consola` | servidor → cliente | Las mismas órdenes de consola, con permisos del alumno |
+| `consola_abrir` / `consola_orden` | dashboard → servidor | Abrir terminal (acuse `{t, admin, aviso}`) / teclas, tamaño y cierre |
+| `consola_salida` / `consola_fin` | agente/cliente → servidor → dashboard | Salida (bytes) y fin de una terminal |
+| `run_command` / `cancel_command` | dashboard → servidor | Comando a varios equipos `{sids, command, cmd_id, como}` / pararlo |
+| `command_partial` → `command_progress`, `command_output` → `command_result` | agente/cliente → servidor → dashboard | Salida en marcha y resultado |
 | `lock_screen` / `unlock_screen` | servidor → cliente | Bloqueo de pantalla (grab X11 global) |
 | `show_message` | servidor → cliente | Popup con HTML + adjuntos base64 |
 | `send_message` | dashboard → servidor | Enviar mensaje a todos (title, body, attachments) |
@@ -629,8 +671,8 @@ build_debs.sh ──────────────────────
 | `screens_status` | servidor → dashboard | Aviso mientras get_screens espera a Plasma |
 | `update_class_settings` | dashboard → servidor | Ajustes del aula (`teacher_on_top`) |
 | `class_settings` | servidor → dashboard/clientes | Difusión de los ajustes del aula |
-| `update_panel_settings` | dashboard → servidor | Apariencia del panel `{theme?, density?}` (parcial) |
-| `panel_settings` | servidor → dashboards | Tema y densidad guardados (`panel.json`), no va a los alumnos |
+| `update_panel_settings` | dashboard → servidor | Apariencia del panel `{theme?, size?}` (parcial) |
+| `panel_settings` | servidor → dashboards | Tema y tamaño guardados (`panel.json`), no va a los alumnos |
 | `update_student_order` | dashboard → servidor | Nuevo orden de las tarjetas (lista de nombres) |
 | `student_order` | servidor → dashboards | Orden guardado de las tarjetas |
 | `rename_student` | dashboard → servidor | Cambiar el nombre visible `{key, name}` (vacío = original) |
@@ -713,8 +755,8 @@ Dashboard → Cliente            : eventos teclado (RTCDataChannel 'vigia-input'
 
 | Componente | Python (pip, solo puros) | Sistema (apt) |
 |---|---|---|
-| Servidor | `flask flask-socketio simple-websocket mss` | `python3-flask python3-flask-socketio python3-pil` |
-| Cliente | `python-socketio[client] websocket-client mss` | `python3-tk python3-pil python3-pil.imagetk python3-pynput xdotool` |
+| Servidor | `flask flask-socketio simple-websocket mss` | `python3-flask python3-flask-socketio python3-pil python3-cryptography` |
+| Cliente | `python-socketio[client] websocket-client mss` | `python3-tk python3-pil python3-pil.imagetk python3-pynput python3-cryptography xdotool` |
 | Cliente (WebRTC + vídeo del profesor) | — | `python3-aiortc python3-av python3-numpy` |
 | Cliente (Wayland) | — | `ydotool` + `kde-spectacle`/`grim`/`gnome-screenshot` |
 | Ventana nativa fallback (profesor) | — | `python3-gi gir1.2-webkit2-4.1 libwebkit2gtk-4.1-0 libgtk-3-0` |
@@ -733,11 +775,11 @@ para paquetes Python puros (sus wheels `py3-none-any` valen en cualquier Python)
 ## Packaging
 
 ```bash
-bash build_debs.sh   # genera dist/vigia-server_1.2.4_amd64.deb y vigia-client_1.2.4_all.deb
+bash build_debs.sh   # genera dist/vigia-server_1.5.0_amd64.deb y vigia-client_1.5.0_all.deb
 
 # Instalar
-sudo apt install ./dist/vigia-server_1.2.4_amd64.deb
-sudo apt install ./dist/vigia-client_1.2.4_all.deb
+sudo apt install ./dist/vigia-server_1.5.0_amd64.deb
+sudo apt install ./dist/vigia-client_1.5.0_all.deb
 
 # Desinstalar
 sudo dpkg -r vigia-server
@@ -758,14 +800,14 @@ El servidor se instala en `/opt/vigia-server/`. El cliente en `/opt/vigia-client
 bash build_debs.sh
 ```
 
-Esto garantiza que `dist/vigia-server_1.2.4_amd64.deb` y `dist/vigia-client_1.2.4_all.deb` estén siempre sincronizados con el código fuente.
+Esto garantiza que `dist/vigia-server_1.5.0_amd64.deb` y `dist/vigia-client_1.5.0_all.deb` estén siempre sincronizados con el código fuente.
 
 ### Qué cambios afectan a qué paquete
 
 | Archivo/componente modificado | Paquete a regenerar |
 |---|---|
-| `server.py`, `movil.py`, `tunel.py`, `vigia-launcher.py`, `templates/`, `static/`, `instalar_servidor.sh`, `img/` | `vigia-server_1.2.4_amd64.deb` |
-| `client.py`, `vigia_overlay.py`, `vigia_input.py`, `vigia_ui.py`, `ui/`, `instalar_cliente.sh` | `vigia-client_1.2.4_all.deb` |
-| `platform_utils.py`, `screen_capture.py`, `kwin_info.py`, `pipewire_capture.py` o cualquier cambio global | **Ambos** paquetes |
+| `server.py`, `movil.py`, `tunel.py`, `vigia-launcher.py`, `templates/`, `static/`, `instalar_servidor.sh`, `img/` | `vigia-server_1.5.0_amd64.deb` |
+| `client.py`, `vigia_agente.py`, `vigia_terminal.py`, `vigia_bloqueo_win.py`, `vigia_overlay.py`, `vigia_input.py`, `vigia_ui.py`, `ui/`, `instalar_cliente.sh` | `vigia-client_1.5.0_all.deb` |
+| `platform_utils.py`, `vigia_firma.py`, `screen_capture.py`, `kwin_info.py`, `pipewire_capture.py` o cualquier cambio global | **Ambos** paquetes |
 
 > Nunca entregar ni documentar un cambio sin haber ejecutado `bash build_debs.sh` y verificado que los `.deb` de `dist/` se han actualizado correctamente.
