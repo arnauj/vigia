@@ -87,19 +87,32 @@ def profile_encoder(base, bitrate):
     API getParameters/setParameters de JavaScript. El límite se consulta en
     cada frame, por lo que cambiar de perfil funciona sin renegociar vídeo.
     """
+    # las versiones nuevas de aiortc (1.18) no tienen target_bitrate: el valor del REMB llega
+    # en cada encode() dentro de `config`. Aquí se guarda igual que antes.
+    prop = getattr(base, 'target_bitrate', None)
+    leer = prop.fget if prop else lambda self: self._vigia_objetivo
+    poner = prop.fset if prop else lambda self, v: setattr(self, '_vigia_objetivo', v)
+
     class ProfileEncoder(base):
         @property
         def target_bitrate(self):
             limit = bitrate()
             if getattr(self, '_vigia_limit', None) != limit:
                 self._vigia_limit = limit
-                base.target_bitrate.fset(self, int(limit * 0.75))
-            return min(limit, base.target_bitrate.fget(self))
+                poner(self, int(limit * 0.75))
+            return min(limit, leer(self))
 
         @target_bitrate.setter
         def target_bitrate(self, value):
             limit = bitrate()
             self._vigia_limit = limit
-            base.target_bitrate.fset(self, min(limit, value))
+            poner(self, min(limit, value))
+
+        def encode(self, frame, *args, **kwargs):
+            pedido = getattr(kwargs.get('config'), 'target_bitrate', None)
+            if pedido and pedido != getattr(self, '_vigia_pedido', None):
+                self._vigia_pedido = pedido
+                self.target_bitrate = pedido
+            return super().encode(frame, *args, **kwargs)
 
     return ProfileEncoder

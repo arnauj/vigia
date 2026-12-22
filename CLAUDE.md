@@ -291,8 +291,41 @@ vigia-launcher.py ────────────────────�
   instala alias ocultos (NoDisplay) chrome-/chromium-localhost__-Default.desktop
   y el lanzador los crea por usuario si faltan (desktop_setup.install_chrome_app_aliases).
 
+movil.py + templates/movil.html + static/movil.{js,css} + docs/ ─────
+  CONTROL DESDE EL MÓVIL. Configuración → «Control desde el móvil» pinta un QR
+  con http://IP:puerto/movil#c=CÓDIGO.
+  docs/ es la app de GitHub Pages (https://arnauj.github.io/vigia/, la publica
+  .github/workflows/pages.yml): SOLO lee el QR y NAVEGA a esa dirección. Pages
+  es HTTPS y no puede abrir conexiones a http://192.168.x.x (contenido mixto),
+  así que la interfaz del móvil la sirve el propio server.py en /movil. El
+  lector solo acepta IP privadas (direccionDeQr/direccionAMano).
+  ACCESO (_acceso_peticion en server.py): 'local' (el equipo del profesor:
+  loopback o una de sus IP, movil.es_local), 'movil' (cookie vigia_movil de un
+  dispositivo vinculado) o None. TODO evento de profesor lleva @solo_profesor
+  (local o móvil) o @solo_equipo_profesor (vincular/desvincular): un evento
+  nuevo del panel sin decorador lo podría usar cualquier alumno. / redirige a
+  /movil sin permiso; mismo_origen() corta CSRF y DNS rebinding.
+  movil.Dispositivos: código de un solo uso, 5 min, 10 fallos/5 min por IP;
+  en ~/.config/vigia/moviles.json solo va el HASH del testigo.
+  Salas: 'professors' (paneles y móviles), 'equipo_profesor' (solo local),
+  'miniaturas' y 'miniaturas_movil' (una cada MINIATURA_MOVIL_S, y solo con la
+  página visible: movil_visible), 'alumnos'. Lo que es para los alumnos se
+  emite a 'alumnos', no a todos. Miniatura idéntica = update_screenshot SIN
+  «image» (solo refresca la hora).
+  Compartir desde el móvil comparte la pantalla del EQUIPO del profesor
+  (captura del servidor) y sigue aunque el teléfono se desconecte;
+  compartir_estado mantiene en sintonía paneles y móviles.
+  static/movil.js: gestos con Pointer Events (toque = clic, mantener = botón
+  derecho, deslizar = rueda, dos dedos = zoom). touchstart se anula en
+  #escena: si no, Chrome calcula una inercia y se pierde el toque siguiente.
+  El teclado táctil no da keydown fiables: se compara el texto del campo.
+  Capas: #chat 20, #vivo 40, #hojas 50, #avisos 60 (las hojas del portapapeles
+  y del texto de la pizarra se abren SOBRE la vista en directo).
+
 templates/dashboard.html ───────────────────────────────────────────
-  SPA con JS vanilla + Socket.IO 4.x + Bootstrap 5 (todo por CDN).
+  SPA con JS vanilla + Socket.IO 4.x + Bootstrap 5 + lucide + Geist, con copias LOCALES en static/vendor/
+  (el aula puede no tener Internet; nada de CDN). Versiones y licencias en
+  static/vendor/LICENCIAS.txt.
   Sin proceso de build. Editar directamente el HTML.
   Diseño «consola»: #app = rejilla con #sidebar (marca, «Alumnos» con
   #count-badge, acciones para toda la clase con atajo S/M/T/V, estado del
@@ -457,6 +490,11 @@ client.py ───────────────────────�
       de ~9 ms/frame (VP8) a ~3 ms. Solo se activa si libx264 existe de verdad
       en el libavcodec del equipo; si no, VP8 (nunca vídeo negro). VP8 va al
       final de las preferencias, así que un Chromium sin H.264 sigue conectando.
+    - aiortc 1.18 cambió la API de los encoders (encode(…, config=…), sin
+      target_bitrate): profile_encoder (streaming.py), _Vp8EncoderNitido y
+      _H264EncoderRapido aceptan las dos. Si el vídeo cae a JPEG tras subir de
+      versión, el error solo sale en el registro de aiortc («RTCRtpsender …
+      Traceback»); lo detecta test_streaming_browser.py.
     - NITIDEZ (imagen «borrosa a ratos»): aiortc rehacía el códec cada vez que
       el REMB de Chrome variaba >10 % (fotograma clave + control de tasa desde
       cero; las zonas quietas se quedaban borrosas) y usaba tasa media/CBR.
@@ -507,6 +545,11 @@ test_chat.py / test_chat_browser.py / test_pizarra_browser.py / test_ui_html.py
   Chat en el servidor (test client de Flask-SocketIO) y en Chrome (playwright:
   editor, adjuntos, escapado, avisos), y pizarra + control remoto del
   panel en Chrome con un alumno sintético.
+
+test_movil.py / test_movil_browser.py
+  Vinculación, permisos y salas; y el camino entero en Chrome táctil: el QR del
+  panel leído por la cámara (falsa) del lector de docs/, y el móvil manejando a
+  cuatro alumnos sintéticos.
 
 test_remote_control.py ─────────────────────────────────────────────
   Suite de tests (unittest) para el control remoto. 85 tests. Ejecutar:
@@ -586,6 +629,13 @@ build_debs.sh ──────────────────────
 | `chat_end` / `chat_close` | dashboard → servidor → cliente | Terminar: cierra la ventana del alumno |
 | `chat_clear` | dashboard → servidor | Borrar el historial `{key}` |
 | `teacher_stream_stop` | dashboard → servidor → clientes | Fin del vídeo del profesor |
+| `movil_codigo` / `movil_codigo_anular` | dashboard (equipo del profesor) → servidor | Pedir o cancelar el código del QR |
+| `movil_vinculado` / `moviles` | servidor → dashboard (equipo del profesor) | Dispositivo nuevo / lista de vinculados |
+| `movil_desvincular` | dashboard (equipo del profesor) → servidor | Quitar un dispositivo |
+| `movil_visible` | móvil → servidor | Pausar las miniaturas con la página oculta |
+| `compartir_estado` | servidor → dashboards/móviles | Si se comparte la pantalla del profesor y desde dónde |
+| `parar_compartir` / `detener_compartir` | dashboard/móvil → servidor → dashboard | Parar lo que se comparte desde otro sitio |
+| `acceso_denegado` | servidor → dashboard/móvil | Sin permiso (dispositivo desvinculado) |
 | `webrtc_offer` | dashboard → servidor → cliente | SDP offer para WebRTC |
 | `webrtc_answer` | cliente → servidor → dashboard | SDP answer para WebRTC |
 | `webrtc_ice` | bidireccional vía servidor | ICE candidates |
@@ -694,7 +744,7 @@ Esto garantiza que `dist/vigia-server_1.2.4_amd64.deb` y `dist/vigia-client_1.2.
 
 | Archivo/componente modificado | Paquete a regenerar |
 |---|---|
-| `server.py`, `vigia-launcher.py`, `templates/`, `instalar_servidor.sh`, `img/` | `vigia-server_1.2.4_amd64.deb` |
+| `server.py`, `movil.py`, `vigia-launcher.py`, `templates/`, `static/`, `instalar_servidor.sh`, `img/` | `vigia-server_1.2.4_amd64.deb` |
 | `client.py`, `vigia_overlay.py`, `vigia_input.py`, `vigia_ui.py`, `ui/`, `instalar_cliente.sh` | `vigia-client_1.2.4_all.deb` |
 | `platform_utils.py`, `screen_capture.py`, `kwin_info.py`, `pipewire_capture.py` o cualquier cambio global | **Ambos** paquetes |
 

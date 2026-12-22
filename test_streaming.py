@@ -388,6 +388,20 @@ class TestServerStreaming(unittest.TestCase):
         self.teacher.emit('remote_input', {'sid': self.sid, 'type': 'mousedown'})
         self.assertEqual(self.events(self.student, 'do_input'), [])
 
+    def navegador(self, address):
+        """Cliente HTTP; desde otro equipo solo se entra con un móvil vinculado."""
+        cliente = self.server.app.test_client()
+        if address not in ('127.0.0.1', '::1'):
+            tmp = tempfile.TemporaryDirectory()
+            self.addCleanup(tmp.cleanup)
+            moviles = self.server.movil.Dispositivos(os.path.join(tmp.name, 'moviles.json'))
+            parche = patch.object(self.server, '_moviles', moviles)
+            parche.start()
+            self.addCleanup(parche.stop)
+            clave, _ = moviles.canjear(moviles.nuevo_codigo(), 'Prueba')
+            cliente.set_cookie(self.server.movil.COOKIE, clave)
+        return cliente
+
     def test_direct_share_default_only_for_local_kde_wayland(self):
         for address, desktop, wayland, expected in [
             ('127.0.0.1', 'KDE', True, 'true'),
@@ -399,7 +413,7 @@ class TestServerStreaming(unittest.TestCase):
             with self.subTest(address=address, desktop=desktop, wayland=wayland), \
                  patch.dict('os.environ', {'XDG_CURRENT_DESKTOP': desktop}), \
                  patch.object(self.server.screen_capture, 'is_wayland', return_value=wayland):
-                response = self.server.app.test_client().get('/', environ_base={'REMOTE_ADDR': address})
+                response = self.navegador(address).get('/', environ_base={'REMOTE_ADDR': address})
                 self.assertEqual(response.status_code, 200)
                 self.assertIn(f'const PREFER_SERVER_CAPTURE = {expected}', response.text)
 
@@ -612,7 +626,7 @@ class TestServerStreaming(unittest.TestCase):
             with self.subTest(address=address, query=query), \
                  patch.dict('os.environ', {'XDG_CURRENT_DESKTOP': ''}), \
                  patch.object(self.server.screen_capture, 'is_wayland', return_value=False):
-                response = self.server.app.test_client().get(
+                response = self.navegador(address).get(
                     f'/?capture={query}', environ_base={'REMOTE_ADDR': address})
                 self.assertIn(f'const PREFER_SERVER_CAPTURE = {expected}', response.text)
 

@@ -19,6 +19,7 @@ import threading
 import urllib.request
 import subprocess
 import webbrowser
+import secrets
 import shutil
 import platform_utils
 # Entorno con el que se abrió el proceso, ANTES de que screen_capture lo
@@ -28,6 +29,7 @@ _LAUNCH_GRAPHICAL = bool(os.environ.get('WAYLAND_DISPLAY') or os.environ.get('DI
 _LAUNCH_SESSION = os.environ.get('XDG_SESSION_ID', '')
 import screen_capture
 import kwin_info
+import movil
 from vigia_version import VERSION
 from streaming import PRESETS, normalize_config
 
@@ -99,13 +101,17 @@ except Exception:
 
 import socket
 from datetime import datetime
-from flask import Flask, render_template, jsonify, request, make_response
-from flask_socketio import SocketIO, emit, join_room
+from flask import Flask, render_template, jsonify, redirect, request, make_response, send_from_directory
+from flask_socketio import SocketIO, emit, disconnect, join_room, leave_room
 
 print(f"[*] Iniciando servidor VIGIA (modo: {async_mode})")
 
 app = Flask(__name__)
-app.config['SECRET_KEY'] = 'vigia-aula-2024'
+# Aleatoria en cada arranque: VIGIA no guarda nada en la sesión de Flask, y una
+# clave fija en un repositorio público no protege nada.
+app.config['SECRET_KEY'] = secrets.token_hex(32)
+# Librerías, tipografías e iconos: el panel los pide con ?v=VERSIÓN.
+app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 7 * 24 * 3600
 
 socketio = SocketIO(
     app,
@@ -133,6 +139,10 @@ _performance_config = dict(PRESETS['balanced'])
 
 # Almacén de alumnos: {sid: {name, ip, screenshot, last_seen, connected_at}}
 students = {}
+
+# Quién puede mandar: {sid del panel: 'local' | id del móvil vinculado}. Se
+# decide al conectar; los alumnos no están aquí y sus órdenes se ignoran.
+_accesos = {}
 
 # Sesiones activas de vista/control: {student_sid: {prof_sid, mode}}
 viewers: dict = {}
@@ -360,23 +370,49 @@ def _student_groups_info():
 
 _student_groups = _load_student_groups()
 
+_moviles = movil.Dispositivos(os.path.join(os.path.dirname(_CLASS_SETTINGS_FILE), 'moviles.json'))
+
+
+def _acceso_peticion():
+    """'local', el id de un móvil vinculado, o None si no puede usar el panel."""
+    if movil.es_local(request.environ):
+        return 'local'
+    if movil.mismo_origen(request.environ):
+        return _moviles.validar(request.cookies.get(movil.COOKIE))
+    return None
+
+
+def solo_profesor(manejador):
+    """El evento solo se atiende si viene de un panel autorizado."""
+    @functools.wraps(manejador)
+    def protegido(*args, **kwargs):
+        if request.sid not in _accesos:
+            return None
+        return manejador(*args, **kwargs)
+    return protegido
+
+
+def solo_equipo_profesor(manejador):
+    """Como solo_profesor, pero no vale un móvil: gestiona los permisos."""
+    @functools.wraps(manejador)
+    def protegido(*args, **kwargs):
+        if _accesos.get(request.sid) != 'local':
+            return None
+        return manejador(*args, **kwargs)
+    return protegido
+
 
 def get_local_ip():
-    """Detecta la IP local de la máquina."""
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.connect(('8.8.8.8', 80))
-        return s.getsockname()[0]
-    except Exception:
-        return '127.0.0.1'
-    finally:
-        s.close()
+    """IP de esta máquina en la red del aula."""
+    return next(iter(movil.ips_locales()), '127.0.0.1')
 
 
 # ── Rutas HTTP ──────────────────────────────────────────────────────────────
 
 @app.route('/')
 def dashboard():
+    if _acceso_peticion() is None:
+        return redirect('/movil')      # vincular con el código del profesor
     ua = request.headers.get('User-Agent', '')
     # Chrome, Firefox y Chromium se identifican con su nombre en el UA.
     # WebKit2GTK (el launcher) usa AppleWebKit pero sin esos tokens.
@@ -396,7 +432,8 @@ def dashboard():
                                         prefer_server_capture=prefer_server_capture,
                                         stream_presets=PRESETS,
                                         stream_config=_performance_config,
-                                        panel_settings=_panel_settings))
+                                        panel_settings=_panel_settings,
+                                        es_local=_acceso_peticion() == 'local'))
     resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
     resp.headers['Pragma'] = 'no-cache'
     return resp
@@ -470,16 +507,78 @@ def api_update():
     return jsonify(version=_update_available)
 
 
+@app.route('/movil')
+def panel_movil():
+    """Panel para el teléfono. La página no contiene datos: si el dispositivo no
+    está vinculado enseña cómo hacerlo."""
+    resp = make_response(render_template('movil.html', vigia_version=VERSION,
+                                         stream_presets=PRESETS))
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
+
+
+@app.route('/api/movil/estado')
+def api_movil_estado():
+    acceso = _acceso_peticion()
+    resp = jsonify(vinculado=acceso is not None, local=acceso == 'local',
+                   nombre=_moviles.nombre(acceso) if acceso else '')
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
+
+
+@app.route('/api/movil/vincular', methods=['POST'])
+def api_movil_vincular():
+    """Cambia el código del QR (un solo uso) por la clave de este dispositivo."""
+    if not movil.mismo_origen(request.environ):
+        return jsonify(ok=False, error='Origen no permitido'), 403
+    datos = request.get_json(silent=True)
+    datos = datos if isinstance(datos, dict) else {}
+    clave, error = _moviles.canjear(datos.get('codigo'), datos.get('nombre'), request.remote_addr)
+    if clave is None:
+        return jsonify(ok=False, error=error), 403
+    resp = jsonify(ok=True)
+    # Sin «secure»: en el aula el panel va por http://IP. Lax y no Strict para
+    # que valga al llegar desde el lector de QR (otro sitio).
+    resp.set_cookie(movil.COOKIE, clave, max_age=movil.COOKIE_SEGUNDOS,
+                    httponly=True, samesite='Lax')
+    nombre = _moviles.nombre(clave.partition('.')[0])
+    print(f"[📱] Móvil vinculado: {nombre} ({request.remote_addr})")
+    socketio.emit('movil_vinculado', {'nombre': nombre}, to='equipo_profesor')
+    _anunciar_moviles()
+    return resp
+
+
+@app.route('/api/movil/desvincular', methods=['POST'])
+def api_movil_desvincular():
+    """El propio móvil se da de baja."""
+    if not movil.mismo_origen(request.environ):
+        return jsonify(ok=False), 403
+    ident = _moviles.validar(request.cookies.get(movil.COOKIE))
+    if ident:
+        _desvincular(ident)
+    resp = jsonify(ok=True)
+    resp.delete_cookie(movil.COOKIE)
+    return resp
+
+
+@app.route('/movil.webmanifest')
+def movil_manifest():
+    resp = jsonify(name='VIGIA móvil', short_name='VIGIA', start_url='/movil', scope='/',
+                   display='standalone', background_color='#0d0e10', theme_color='#141619',
+                   icons=[{'src': '/img/icon-192.png', 'sizes': '192x192', 'type': 'image/png'},
+                          {'src': '/img/icon-512.png', 'sizes': '512x512', 'type': 'image/png'}])
+    resp.headers['Content-Type'] = 'application/manifest+json'
+    return resp
+
+
 @app.route('/img/<path:filename>')
 def serve_img(filename):
-    from flask import send_from_directory
     img_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'img')
     return send_from_directory(img_dir, filename)
 
 
 @app.route('/manifest.json')
 def web_manifest():
-    from flask import jsonify
     # Mismos colores que el tema guardado del panel (fondo y barra lateral).
     light = _panel_settings.get('theme') == 'light'
     manifest = {
@@ -502,8 +601,10 @@ def web_manifest():
 
 @app.route('/api/students')
 def api_students():
+    if _acceso_peticion() is None:
+        return jsonify(error='No autorizado'), 403
     result = []
-    for sid, data in students.items():
+    for sid, data in list(students.items()):
         result.append({
             'sid': sid,
             'name': data['name'],
@@ -525,20 +626,42 @@ def _get_client_ip():
 @socketio.on('connect')
 def on_connect():
     client_ip = _get_client_ip()
+    acceso = _acceso_peticion()
+    if acceso is not None:
+        _accesos[request.sid] = acceso
     print(f"[+] Conexión: {request.sid}  IP: {client_ip}")
 
 
 @socketio.on('register_teacher')
-def on_register_teacher():
-    """Dashboard joins the 'professors' room so broadcasts target only teachers."""
+def on_register_teacher(data=None):
+    """Une el panel a la sala 'professors' (avisos solo para el profesor).
+
+    Las miniaturas van aparte: 'miniaturas' las recibe todas y los móviles
+    (data={'movil': True}) una versión espaciada, en 'miniaturas_movil'."""
+    acceso = _accesos.get(request.sid)
+    if acceso is None:
+        emit('acceso_denegado', {})
+        return
     join_room('professors')
     _teacher_sids.add(request.sid)
+    if acceso == 'local':
+        join_room('equipo_profesor')
+    if isinstance(data, dict) and data.get('movil'):
+        _miniaturas_movil(True)
+        # El móvil que compartía la pantalla vuelve tras apagarse: los avisos
+        # de la captura deben llegarle a su conexión nueva.
+        if _teacher_capture.get('acceso') == acceso and acceso != 'local':
+            _teacher_capture['sid'] = request.sid
+    else:
+        join_room('miniaturas')
     emit('config_update', _performance_config)
     emit('class_settings', _class_settings)
     emit('panel_settings', _panel_settings)
     emit('student_order', _student_order)
     emit('student_aliases', _current_aliases())
     emit('student_groups', _student_groups_info())
+    emit('compartir_estado', _estado_compartir())
+    _anunciar_moviles()
     print(f"[👁] Dashboard registrado en sala 'professors': {request.sid}")
 
 
@@ -547,15 +670,18 @@ def on_disconnect():
     _stop_pointer(request.sid)
     _jpeg_shares.pop(request.sid, None)
     _teacher_sids.discard(request.sid)
+    acceso = _accesos.pop(request.sid, None)
     for student_sid, viewer in list(viewers.items()):
         if viewer['prof_sid'] == request.sid:
             viewers.pop(student_sid, None)
             socketio.emit('viewer_stop', {'session': viewer.get('session')}, to=student_sid)
-    if request.sid == _teacher_capture.get('sid'):
+    # Un móvil se desconecta cada vez que se apaga su pantalla: la captura la
+    # hace este equipo, así que sigue hasta que alguien la pare.
+    if request.sid == _teacher_capture.get('sid') and _teacher_capture.get('acceso') == 'local':
         _teacher_capture['running'] = False
         # socketio.emit sin 'to' ya difunde a todos; broadcast=True provoca
         # TypeError con python-socketio/flask-socketio modernos (apt).
-        socketio.emit('teacher_screen', {'activa': False})
+        socketio.emit('teacher_screen', {'activa': False}, to='alumnos')
     # Si se cierra el panel que estaba emitiendo vídeo, cerrar la ventana en
     # los alumnos: si no, se quedan con el último fotograma congelado.
     if _teacher_stream['active'] and request.sid == _teacher_stream.get('sid'):
@@ -571,12 +697,17 @@ def on_disconnect():
             socketio.emit('student_view_ended', {'sid': request.sid}, to=prof_sid)
         print(f"[-] Desconectado: {name}")
         socketio.emit('student_disconnected', {'sid': request.sid}, to='professors')
+    if acceso is not None:
+        _anunciar_compartir()
+        _anunciar_moviles()
 
 
 @socketio.on('register')
 def on_register(data):
     client_ip = _get_client_ip()
-    key = data.get('name') or 'Alumno'
+    data = data if isinstance(data, dict) else {}
+    join_room('alumnos')
+    key = str(data.get('name') or 'Alumno')
     name = _current_aliases().get(key, key)
     now = datetime.now().strftime('%H:%M:%S')
     caps = data.get('caps') or {}
@@ -611,19 +742,56 @@ def on_register(data):
         })
 
 
+# Miniaturas al móvil: como mucho una cada tantos segundos por alumno. Con 30
+# equipos a 1 s serían ~2 MB/s de Wi-Fi y de batería para verlas a 170 px.
+MINIATURA_MOVIL_S = 2.5
+
+
+def _miniaturas_movil(activas):
+    if activas:
+        join_room('miniaturas_movil')
+        # Recibe la lista completa ahora: que la próxima captura le llegue
+        # aunque sea igual a la última que se mandó a otros móviles.
+        for student in list(students.values()):
+            student['movil_img'] = None
+    else:
+        leave_room('miniaturas_movil')
+
+
+@socketio.on('movil_visible')
+@solo_profesor
+def on_movil_visible(data):
+    """El móvil deja de recibir miniaturas mientras no las está mirando."""
+    _miniaturas_movil(bool(data.get('visible')) if isinstance(data, dict) else False)
+
+
 @socketio.on('screenshot')
 def on_screenshot(data):
-    if request.sid not in students: return
+    student = students.get(request.sid)
+    if student is None or not isinstance(data, dict): return
     now = datetime.now().strftime('%H:%M:%S')
-    students[request.sid]['screenshot'] = data.get('image')
-    students[request.sid]['last_seen'] = now
-    socketio.emit('update_screenshot', {'sid': request.sid, 'image': data.get('image'), 'last_seen': now}, to='professors')
+    image = data.get('image')
+    payload = {'sid': request.sid, 'last_seen': now}
+    # Pantalla quieta: basta la hora, sin repetir la misma imagen cada segundo.
+    if image != student['screenshot']:
+        payload['image'] = image
+    student['screenshot'] = image
+    student['last_seen'] = now
+    socketio.emit('update_screenshot', payload, to='miniaturas')
+    ahora = time.monotonic()
+    if ahora - student.get('movil_ts', 0) >= MINIATURA_MOVIL_S:
+        student['movil_ts'] = ahora
+        payload = {'sid': request.sid, 'last_seen': now}
+        if image != student.get('movil_img'):
+            payload['image'] = student['movil_img'] = image
+        socketio.emit('update_screenshot', payload, to='miniaturas_movil')
 
 
 @socketio.on('request_students')
+@solo_profesor
 def on_request_students(_data=None):
     payload = []
-    for sid, data in students.items():
+    for sid, data in list(students.items()):
         payload.append({
             'sid': sid, 'name': data['name'], 'key': data.get('key', data['name']),
             'ip': data['ip'],
@@ -637,6 +805,7 @@ def on_request_students(_data=None):
 
 
 @socketio.on('quit_student')
+@solo_profesor
 def on_quit_student(data):
     sid = data.get('sid')
     if sid in students:
@@ -645,6 +814,7 @@ def on_quit_student(data):
 
 
 @socketio.on('quit_all_students')
+@solo_profesor
 def on_quit_all_students(_data):
     for sid in list(students.keys()):
         socketio.emit('quit_app', {}, to=sid)
@@ -652,6 +822,7 @@ def on_quit_all_students(_data):
 
 
 @socketio.on('send_message')
+@solo_profesor
 def on_send_message(data):
     payload = {
         'title': data.get('title', 'Mensaje'),
@@ -659,14 +830,13 @@ def on_send_message(data):
         'attachments': data.get('attachments', []),
     }
     if payload['body'] or payload['attachments']:
-        # Sin broadcast=True (TypeError con flask-socketio moderno); emitir sin
-        # 'to' difunde a todos y skip_sid excluye al dashboard emisor.
-        socketio.emit('show_message', payload, skip_sid=request.sid)
+        socketio.emit('show_message', payload, to='alumnos')
         n = len(payload['attachments'])
         print(f"[*] Mensaje enviado a todos: {payload['title']}" + (f" ({n} adjunto(s))" if n else ""))
 
 
 @socketio.on('send_message_to')
+@solo_profesor
 def on_send_message_to(data):
     sid = data.get('sid')
     if sid in students:
@@ -750,6 +920,7 @@ def _chat_nuevo(origen, html_txt, files):
 
 
 @socketio.on('chat_open')
+@solo_profesor
 def on_chat_open(data):
     """El profesor abre la conversación con un alumno: historial al panel y
     ventana de chat en el alumno."""
@@ -766,6 +937,7 @@ def on_chat_open(data):
 
 
 @socketio.on('chat_send')
+@solo_profesor
 def on_chat_send(data):
     if request.sid not in _teacher_sids:
         return
@@ -810,6 +982,7 @@ def on_chat_reply(data):
 
 
 @socketio.on('chat_end')
+@solo_profesor
 def on_chat_end(data):
     """El profesor da la conversación por terminada: se cierra la ventana del
     alumno (el historial se conserva por si se vuelve a abrir)."""
@@ -824,6 +997,7 @@ def on_chat_end(data):
 
 
 @socketio.on('chat_clear')
+@solo_profesor
 def on_chat_clear(data):
     """Borra el historial de una conversación (en el panel)."""
     if request.sid not in _teacher_sids:
@@ -836,6 +1010,7 @@ def on_chat_clear(data):
 
 
 @socketio.on('lock_student')
+@solo_profesor
 def on_lock_student(data):
     sid = data.get('sid')
     locked = bool(data.get('locked', True))
@@ -847,6 +1022,7 @@ def on_lock_student(data):
 
 
 @socketio.on('update_config')
+@solo_profesor
 def on_update_config(data):
     """Conserva el perfil y sincroniza alumnos y paneles, incluidos los nuevos."""
     global _performance_config
@@ -863,6 +1039,7 @@ def on_update_config(data):
 
 
 @socketio.on('update_class_settings')
+@solo_profesor
 def on_update_class_settings(data):
     """Ajustes del aula (no de rendimiento): se difunden a alumnos y paneles."""
     global _class_settings
@@ -876,6 +1053,7 @@ def on_update_class_settings(data):
 
 
 @socketio.on('update_panel_settings')
+@solo_profesor
 def on_update_panel_settings(data):
     """Tema/tamaño del panel: se guarda y se avisa solo a los paneles abiertos."""
     global _panel_settings
@@ -887,6 +1065,7 @@ def on_update_panel_settings(data):
 
 
 @socketio.on('update_student_order')
+@solo_profesor
 def on_update_student_order(data):
     """El profesor ha reordenado las tarjetas: se guarda y se avisa a los paneles."""
     global _student_order
@@ -898,6 +1077,7 @@ def on_update_student_order(data):
 
 
 @socketio.on('rename_student')
+@solo_profesor
 def on_rename_student(data):
     """El profesor cambia el nombre visible de un alumno (vacío = el original).
     Se guarda en el grupo cargado ahora."""
@@ -912,7 +1092,7 @@ def on_rename_student(data):
         aliases.pop(key, None)
         name = key
     _save_student_groups(_student_groups)
-    for sid, student in students.items():
+    for sid, student in list(students.items()):
         if student.get('key', student['name']) == key:
             student['name'] = name
             socketio.emit('student_renamed', {'sid': sid, 'key': key, 'name': name},
@@ -926,7 +1106,7 @@ def _anunciar_grupo():
     los paneles (student_renamed de los que cambian + student_aliases +
     student_groups)."""
     aliases = _current_aliases()
-    for sid, student in students.items():
+    for sid, student in list(students.items()):
         key = student.get('key', student['name'])
         name = aliases.get(key, key)
         if name != student['name']:
@@ -938,6 +1118,7 @@ def _anunciar_grupo():
 
 
 @socketio.on('select_student_group')
+@solo_profesor
 def on_select_student_group(data):
     """Carga los nombres de un grupo. Si no existe se crea vacío (= «Nuevo
     grupo»): los alumnos vuelven al nombre del equipo hasta que se les ponga uno."""
@@ -952,6 +1133,7 @@ def on_select_student_group(data):
 
 
 @socketio.on('rename_student_group')
+@solo_profesor
 def on_rename_student_group(data):
     if not isinstance(data, dict):
         return
@@ -969,6 +1151,7 @@ def on_rename_student_group(data):
 
 
 @socketio.on('delete_student_group')
+@solo_profesor
 def on_delete_student_group(data):
     """Borra un grupo y sus nombres. Siempre queda al menos uno."""
     name = normalize_student_group(data.get('name') if isinstance(data, dict) else None)
@@ -1094,6 +1277,7 @@ def _teacher_capture_loop(capture):
             if not capture['running']:
                 return
             capture['running'] = False
+            _anunciar_compartir()
             socketio.emit('teacher_screen_preview',
                           {'error': f'Captura de ventana no disponible (requiere X11): {e}'},
                           to=capture['sid'])
@@ -1119,6 +1303,7 @@ def _teacher_capture_loop(capture):
             if not capture['running']:
                 return
             capture['running'] = False
+            _anunciar_compartir()
             socketio.emit('teacher_screen_preview',
                           {'error': f'Captura de pantalla no disponible: {e}'},
                           to=capture['sid'])
@@ -1196,7 +1381,7 @@ def _teacher_capture_loop(capture):
                     for _sid in _sids:
                         socketio.emit('teacher_screen', {'activa': True, 'image': data_uri}, to=_sid)
                 else:
-                    socketio.emit('teacher_screen', {'activa': True, 'image': data_uri})
+                    socketio.emit('teacher_screen', {'activa': True, 'image': data_uri}, to='alumnos')
                 # La miniatura de control del profesor no necesita ir a la misma
                 # tasa que los alumnos: duplicaba el tráfico del servidor.
                 if (ahora - ultima_preview) >= 0.5:
@@ -1212,7 +1397,15 @@ def _teacher_capture_loop(capture):
                 break
             socketio.sleep(max(0.001, _share_cfg['sleep'] - (time.monotonic() - inicio_frame)))  # cede el event loop (eventlet/threading)
     finally:
+        terminada = capture['running']      # sola, no porque la hayan parado
         capture['running'] = False
+        if terminada:
+            # El panel del equipo la detiene él al recibir el aviso. Un móvil
+            # puede estar apagado: sin esto, los alumnos se quedarían con la
+            # última imagen congelada.
+            if capture.get('acceso') not in (None, 'local'):
+                socketio.emit('teacher_screen', {'activa': False}, to='alumnos')
+            _anunciar_compartir()
         for c in (capturer, sct):
             try:
                 if c is not None:
@@ -1420,6 +1613,7 @@ def _thumb_from_image(img, max_w=192):
 
 
 @socketio.on('get_screens')
+@solo_profesor
 def on_get_screens():
     try:
         screens = []
@@ -1622,6 +1816,7 @@ def _desktop_pointer_loop(sid, state, capture, source):
 
 
 @socketio.on('teacher_pointer_mode')
+@solo_profesor
 def on_pointer_mode(data):
     sid = request.sid
     if sid not in _teacher_sids:
@@ -1646,7 +1841,36 @@ def on_pointer_mode(data):
     socketio.start_background_task(_desktop_pointer_loop, sid, state, capture, data)
 
 
+def _estado_compartir():
+    """¿Se está compartiendo la pantalla del profesor, y desde dónde se pidió?"""
+    if _teacher_capture['running']:
+        return {'activo': True, 'captura': True,
+                'movil': _teacher_capture.get('acceso') not in (None, 'local')}
+    return {'activo': bool(_teacher_stream['active'] or _jpeg_shares),
+            'captura': False, 'movil': False}
+
+
+def _anunciar_compartir():
+    socketio.emit('compartir_estado', _estado_compartir(), to='professors')
+
+
+@socketio.on('parar_compartir')
+@solo_profesor
+def on_parar_compartir(_data=None):
+    """Deja de compartir la pantalla, la haya empezado quien la haya empezado."""
+    if _teacher_capture['running']:
+        on_stop_teacher_capture()
+        return
+    # El vídeo lo captura el navegador de un panel: solo él puede pararlo.
+    emisores = set(_jpeg_shares)
+    if _teacher_stream['active']:
+        emisores.add(_teacher_stream['sid'])
+    for sid in emisores:
+        socketio.emit('detener_compartir', {}, to=sid)
+
+
 @socketio.on('start_teacher_capture')
+@solo_profesor
 def on_start_teacher_capture(data=None):
     global _teacher_capture
     _teacher_capture['running'] = False  # detener captura previa si la hubiera
@@ -1654,21 +1878,25 @@ def on_start_teacher_capture(data=None):
     # Cada tarea conserva su propio estado: una captura lenta de una sesión
     # anterior no debe reactivarse al compartir de nuevo.
     _teacher_capture = {
-        'sid': request.sid, 'type': data.get('type', 'monitor'),
+        'sid': request.sid, 'acceso': _accesos.get(request.sid),
+        'type': data.get('type', 'monitor'),
         'monitor': data.get('monitor', 1), 'wid': data.get('wid'),
         'sids': data.get('sids') or None, 'running': True,
     }
     # start_background_task crea un green thread de eventlet (no un hilo OS),
     # garantizando que socketio.emit(broadcast=True) llegue a todos los clientes.
     socketio.start_background_task(_teacher_capture_loop, _teacher_capture)
+    _anunciar_compartir()
     print('[📺] Compartir pantalla del profesor: iniciado')
 
 
 @socketio.on('stop_teacher_capture')
+@solo_profesor
 def on_stop_teacher_capture():
     _stop_pointer(request.sid)
     _teacher_capture['running'] = False
-    socketio.emit('teacher_screen', {'activa': False})
+    socketio.emit('teacher_screen', {'activa': False}, to='alumnos')
+    _anunciar_compartir()
     print('[📺] Compartir pantalla del profesor: detenido')
 
 
@@ -1680,10 +1908,11 @@ def _emitir_a_alumnos(evento, payload):
             if sid in students:
                 socketio.emit(evento, payload, to=sid)
     else:
-        socketio.emit(evento, payload, skip_sid=_teacher_stream.get('sid'))
+        socketio.emit(evento, payload, to='alumnos')
 
 
 @socketio.on('teacher_stream_start')
+@solo_profesor
 def on_teacher_stream_start(data):
     """El panel empieza a emitir su pantalla como vídeo comprimido."""
     _teacher_stream.update(
@@ -1698,12 +1927,14 @@ def on_teacher_stream_start(data):
         'codec': _teacher_stream['codec'],
         'w': _teacher_stream['w'], 'h': _teacher_stream['h'],
     })
+    _anunciar_compartir()
     destinos = len(_teacher_stream['sids']) if _teacher_stream['sids'] else len(students)
     print(f"[*] Pantalla del profesor por vídeo {_teacher_stream['codec'].upper()} "
           f"{_teacher_stream['w']}x{_teacher_stream['h']} → {destinos} alumno(s)")
 
 
 @socketio.on('teacher_stream_chunk')
+@solo_profesor
 def on_teacher_stream_chunk(data):
     """Reparte un trozo codificado. Los bytes no se tocan ni se copian."""
     if not _teacher_stream['active'] or request.sid != _teacher_stream['sid']:
@@ -1712,6 +1943,7 @@ def on_teacher_stream_chunk(data):
 
 
 @socketio.on('teacher_stream_stop')
+@solo_profesor
 def on_teacher_stream_stop(_data=None):
     if not _teacher_stream['active']:
         return
@@ -1720,27 +1952,34 @@ def on_teacher_stream_stop(_data=None):
     _emitir_a_alumnos('teacher_stream_stop', {})
     _teacher_stream['sid'] = None
     _teacher_stream['sids'] = None
+    _anunciar_compartir()
     print("[*] Fin de la pantalla del profesor (vídeo)")
 
 
 @socketio.on('teacher_screenshot')
+@solo_profesor
 def on_teacher_screenshot(data):
     activa = data.get('activa', True)
     if activa:
+        nuevo = request.sid not in _jpeg_shares
         _jpeg_shares[request.sid] = data.get('sids')
+        if nuevo:
+            _anunciar_compartir()
     else:
         _jpeg_shares.pop(request.sid, None)
         _stop_pointer(request.sid)
+        _anunciar_compartir()
     payload = {'activa': activa, 'image': data.get('image') if activa else None}
     sids = data.get('sids')
     if sids:
         for sid in sids:
             socketio.emit('teacher_screen', payload, to=sid)
     else:
-        socketio.emit('teacher_screen', payload, skip_sid=request.sid)
+        socketio.emit('teacher_screen', payload, to='alumnos')
 
 
 @socketio.on('run_command')
+@solo_profesor
 def on_run_command(data):
     sids = data.get('sids', [])
     cmd = data.get('command', '').strip()
@@ -1774,6 +2013,7 @@ def on_command_output(data):
 
 
 @socketio.on('send_message_to_many')
+@solo_profesor
 def on_send_message_to_many(data):
     sids = data.get('sids', [])
     payload = {
@@ -1793,6 +2033,7 @@ def on_send_message_to_many(data):
 
 
 @socketio.on('start_view')
+@solo_profesor
 def on_start_view(data):
     student_sid = data.get('sid')
     mode = data.get('mode', 'view')
@@ -1811,6 +2052,7 @@ def on_start_view(data):
 
 
 @socketio.on('stop_view')
+@solo_profesor
 def on_stop_view(data):
     student_sid = data.get('sid')
     if student_sid in viewers and viewers[student_sid]['prof_sid'] == request.sid:
@@ -1837,6 +2079,7 @@ def on_remote_frame(data):
 
 
 @socketio.on('live_frame_ack')
+@solo_profesor
 def on_live_frame_ack(data):
     student_sid = data.get('sid')
     viewer = viewers.get(student_sid)
@@ -1847,6 +2090,7 @@ def on_live_frame_ack(data):
 
 
 @socketio.on('view_transport')
+@solo_profesor
 def on_view_transport(data):
     student_sid = data.get('sid')
     viewer = viewers.get(student_sid)
@@ -1869,6 +2113,7 @@ def on_screen_info(data):
 
 
 @socketio.on('remote_input')
+@solo_profesor
 def on_remote_input(data):
     student_sid = data.get('sid')
     v_data = viewers.get(student_sid)
@@ -1878,6 +2123,7 @@ def on_remote_input(data):
 
 
 @socketio.on('get_clipboard')
+@solo_profesor
 def on_get_clipboard(data):
     student_sid = data.get('sid')
     v_data = viewers.get(student_sid)
@@ -1899,9 +2145,51 @@ def on_clipboard_data(data):
     socketio.emit('clipboard_data', payload, to=view['prof_sid'])
 
 
+# ── Móviles vinculados ───────────────────────────────────────────────────────
+
+def _anunciar_moviles():
+    conectados = set(_accesos.values())
+    socketio.emit('moviles', _moviles.listar(conectados), to='equipo_profesor')
+
+
+def _desvincular(ident):
+    """Retira el permiso y corta sus conexiones abiertas."""
+    if not _moviles.revocar(ident):
+        return
+    for sid in [s for s, acceso in list(_accesos.items()) if acceso == ident]:
+        _accesos.pop(sid, None)
+        socketio.emit('acceso_denegado', {}, to=sid)
+        disconnect(sid=sid, namespace='/')
+    _anunciar_moviles()
+
+
+@socketio.on('movil_codigo')
+@solo_equipo_profesor
+def on_movil_codigo(_data=None):
+    """Código nuevo para el QR. El anterior deja de valer."""
+    emit('movil_codigo', {
+        'codigo': _moviles.nuevo_codigo(), 'segundos': movil.CODIGO_SEGUNDOS,
+        'ips': movil.ips_locales(max_age=0), 'puerto': int(request.environ.get('SERVER_PORT') or 5000),
+    })
+
+
+@socketio.on('movil_codigo_anular')
+@solo_equipo_profesor
+def on_movil_codigo_anular(_data=None):
+    _moviles.anular_codigo()
+
+
+@socketio.on('movil_desvincular')
+@solo_equipo_profesor
+def on_movil_desvincular(data):
+    if isinstance(data, dict) and isinstance(data.get('id'), str):
+        _desvincular(data['id'])
+
+
 # ── Señalización WebRTC ───────────────────────────────────────────────────────
 
 @socketio.on('webrtc_offer')
+@solo_profesor
 def on_webrtc_offer(data):
     student_sid = data.get('sid')
     viewer = viewers.get(student_sid)

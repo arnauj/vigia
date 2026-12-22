@@ -312,7 +312,7 @@ try:
             ruido, modo contenido de pantalla y recreación con histéresis.
             """
 
-            def encode(self, frame, force_keyframe=False):
+            def encode(self, frame, force_keyframe=False, config=None):
                 if frame.format.name != 'yuv420p':
                     frame = frame.reformat(format='yuv420p')
                 if not hasattr(self, '_vigia_rec'):
@@ -342,7 +342,12 @@ try:
                 frame.pict_type = (av.video.frame.PictureType.I if force_keyframe
                                    else av.video.frame.PictureType.NONE)
                 data = b''.join(bytes(p) for p in self.codec.encode(frame))
-                payloads = self._packetize(data, self.picture_id)
+                if config is None:
+                    payloads = self._packetize(data, self.picture_id)
+                else:           # aiortc nuevo: el tamaño del paquete lo da él
+                    payloads = self._packetize(
+                        data, max_payload_size=config.max_payload_size,
+                        picture_id=self.picture_id)
                 ts = _vpx_mod.convert_timebase(frame.pts, frame.time_base,
                                                _vpx_mod.VIDEO_TIME_BASE)
                 self.picture_id = (self.picture_id + 1) % (1 << 15)
@@ -407,7 +412,9 @@ try:
                 self.codec = c
                 self.codec_buffering = False
 
-            def _encode_frame(self, frame, force_keyframe):
+            def _encode_frame(self, frame, force_keyframe, **_nuevo):
+                # aiortc nuevo pasa también target_bitrate; el tope ya lo da
+                # self.target_bitrate (profile_encoder).
                 if not hasattr(self, '_vigia_rec'):
                     self._vigia_rec = _Recreacion()
                 tope = _tope_video(self)

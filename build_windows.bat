@@ -56,6 +56,7 @@ python -m PyInstaller ^
     --name vigia-servidor ^
     %ICON_PARAM% ^
     --add-data "templates;templates" ^
+    --add-data "static;static" ^
     --add-data "img;img" ^
     --add-data "platform_utils.py;." ^
     --collect-all simple_websocket ^

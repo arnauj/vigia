@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 from PyInstaller.utils.hooks import collect_all
 
-datas = [('templates', 'templates'), ('img', 'img'), ('platform_utils.py', '.')]
+datas = [('templates', 'templates'), ('static', 'static'), ('img', 'img'), ('platform_utils.py', '.')]
 binaries = []
 hiddenimports = []
 tmp_ret = collect_all('eventlet')

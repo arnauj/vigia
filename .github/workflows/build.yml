@@ -24,6 +24,8 @@ jobs:
           python test_platform_utils.py -v
           python test_remote_control.py -v
           python test_streaming.py -v
+          python test_chat.py -v
+          python test_movil.py -v
 
   test-windows:
     runs-on: windows-latest
@@ -39,6 +41,7 @@ jobs:
       - name: Ejecutar tests
         run: |
           python test_platform_utils.py -v
+          python test_movil.py -v
 
   # ── Build Linux (.deb) ─────────────────────────────────────────────────────
   build-linux:

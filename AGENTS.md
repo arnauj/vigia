@@ -49,11 +49,15 @@ vigia-launcher.py
   Desactiva GPU en WebKit2GTK para evitar pantalla negra en KWin.
 
 templates/dashboard.html
-  SPA sin build (JS vanilla + Socket.IO 4.x + Bootstrap 5 por CDN).
+  SPA sin build (JS vanilla + Socket.IO 4.x + Bootstrap 5, copias locales en static/vendor).
   WebRTC P2P con RTCPeerConnection + 2 DataChannels (mouse/keyboard).
   Fallback JPEG por Socket.IO cuando WebRTC falla/no está disponible.
   Incluye terminal remota, gestión de mensajes con adjuntos,
   clipboard remoto y pizarra/overlay de dibujo.
+
+movil.py + templates/movil.html + static/movil.{js,css} + docs/
+  Control desde el móvil: vinculación por QR, página táctil y lector de QR
+  (docs/, GitHub Pages). Detalles y reglas de acceso en CLAUDE.md.
 
 client.py
   Socket.IO client + mss + Tkinter (ventanas flotantes).

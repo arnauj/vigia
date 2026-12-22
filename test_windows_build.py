@@ -55,6 +55,10 @@ def main():
             try:
                 with urlopen(url + '/api/version', timeout=2) as response:
                     assert json.load(response)['version'] == VERSION
+                # El panel, la página del móvil y sus archivos van en el paquete.
+                for ruta in ('/', '/movil', '/static/movil.js', '/static/vendor/socket.io.min.js'):
+                    with urlopen(url + ruta, timeout=5) as response:
+                        assert response.status == 200, ruta
                 break
             except OSError:
                 time.sleep(0.5)

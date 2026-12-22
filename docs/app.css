@@ -1,0 +1,53 @@
+/* Lector de QR de VIGIA. Misma paleta que el panel (templates/dashboard.html). */
+@font-face { font-family: "Geist"; font-weight: 100 900; font-display: swap; src: url(vendor/geist-latin-wght-normal.woff2) format("woff2"); }
+:root {
+  color-scheme: dark;
+  --bg: #0d0e10; --card: #1a1d21; --card-2: #22262b; --field: #111316; --border: #2a2e35; --border-2: #636a75;
+  --text: #eceef1; --text-2: #c9ced6; --muted: #9ba3ae; --accent: #c3f53c; --relleno: #c3f53c; --sobre: #0d0e10; --red: #ff6b5b;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #f3f4f6; --card: #ffffff; --card-2: #eceef2; --field: #ffffff; --border: #dde1e6; --border-2: #8a919b;
+    --text: #15181d; --text-2: #343b45; --muted: #59616d; --accent: #436f0b; --sobre: #15181d; --red: #c4320a;
+  }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 "Geist", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+main { max-width: 480px; margin: 0 auto; padding: calc(36px + env(safe-area-inset-top)) 22px calc(28px + env(safe-area-inset-bottom)); display: grid; gap: 26px; }
+header img { border-radius: 13px; display: block; margin-bottom: 20px; }
+h1 { font-size: 31px; line-height: 1.12; letter-spacing: -.025em; margin: 0 0 10px; text-wrap: balance; }
+h2 { font-size: 16px; margin: 0 0 10px; }
+p { margin: 0; color: var(--text-2); }
+ol { margin: 0; padding-left: 20px; color: var(--text-2); display: grid; gap: 8px; }
+b { color: var(--text); font-weight: 600; }
+button, input { font: inherit; color: inherit; }
+.ico { width: 21px; height: 21px; flex: 0 0 auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.boton { display: flex; width: 100%; align-items: center; justify-content: center; gap: 9px; min-height: 48px; padding: 0 18px; border-radius: 12px; border: 1px solid var(--border); background: var(--card-2); font-weight: 600; cursor: pointer; }
+.boton:active { filter: brightness(.93); }
+.principal { min-height: 58px; font-size: 18px; background: var(--relleno); color: var(--sobre); border-color: transparent; }
+.boton:focus-visible, a:focus-visible, summary:focus-visible, li button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+#mensaje { color: var(--red); margin-top: -10px; }
+ul { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+#lista li { display: flex; }
+#lista li + li { border-top: 1px solid var(--border); }
+#lista button { background: none; border: 0; min-height: 60px; cursor: pointer; }
+#lista .ir { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; text-align: left; padding: 8px 14px; }
+#lista .ir > .ico { color: var(--accent); }
+#lista .ir small { display: block; color: var(--muted); font-size: 13.5px; }
+#lista .quitar { width: 54px; display: grid; place-items: center; color: var(--muted); }
+details { border-top: 1px solid var(--border); padding-top: 18px; }
+summary { cursor: pointer; font-weight: 600; }
+details form { display: grid; gap: 12px; margin: 16px 0 12px; }
+label { display: grid; gap: 6px; font-size: 15px; color: var(--text-2); }
+input { width: 100%; padding: 12px 13px; border-radius: 11px; border: 1px solid var(--border-2); background: var(--field); color: var(--text); }
+input:focus { outline: 3px solid var(--accent); outline-offset: 0; }
+footer { border-top: 1px solid var(--border); padding-top: 18px; font-size: 14px; display: grid; gap: 12px; }
+footer p { color: var(--muted); }
+a { color: var(--accent); }
+#lector { position: fixed; inset: 0; background: black; color: white; display: grid; place-items: center; overflow: hidden; }
+#video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#marco { position: relative; width: min(70vw, 58vh, 340px); aspect-ratio: 1; border-radius: 26px; border: 4px solid #c3f53c; box-shadow: 0 0 0 100vmax rgba(0,0,0,.5); }
+#lector-texto { position: absolute; top: calc(env(safe-area-inset-top) + 28px); left: 22px; right: 22px; text-align: center; color: white; font-size: 18px; font-weight: 600; }
+#cancelar { position: absolute; bottom: calc(env(safe-area-inset-bottom) + 28px); width: auto; background: rgba(20,22,25,.9); color: white; border-color: rgba(255,255,255,.25); }

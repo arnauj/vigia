@@ -11,21 +11,21 @@
 
 ## Descargas
 
-> **Red del aula.** VIGIA no autentica al profesor antes de conceder acceso al panel y a las funciones de control. Usa únicamente una red aislada con equipos de confianza y evita exponer el servicio a Internet.
+> **Red del aula.** El panel solo se abre en el equipo del profesor y en los móviles vinculados con el código QR. La conexión va sin cifrar (HTTP) y los clientes no comprueban la identidad del servidor: usa VIGIA en la red del aula y no lo expongas a Internet.
 
 <div align="center">
 
 ### Windows
 
-[![Descargar Servidor Windows](https://img.shields.io/badge/⬇%20Servidor%20Windows-vigia--server--setup.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arnauj/vigia/releases/download/v1.2.9/vigia-server-setup.exe)
+[![Descargar Servidor Windows](https://img.shields.io/badge/⬇%20Servidor%20Windows-vigia--server--setup.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arnauj/vigia/releases/download/v1.3.0/vigia-server-setup.exe)
 &nbsp;&nbsp;
-[![Descargar Cliente Windows](https://img.shields.io/badge/⬇%20Cliente%20Windows-vigia--client--setup.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arnauj/vigia/releases/download/v1.2.9/vigia-client-setup.exe)
+[![Descargar Cliente Windows](https://img.shields.io/badge/⬇%20Cliente%20Windows-vigia--client--setup.exe-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/arnauj/vigia/releases/download/v1.3.0/vigia-client-setup.exe)
 
 ### Linux (Debian / Ubuntu / Kubuntu)
 
-[![Descargar Servidor Linux](https://img.shields.io/badge/⬇%20Servidor%20Linux-vigia--server__1.2.9__amd64.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.9_amd64.deb)
+[![Descargar Servidor Linux](https://img.shields.io/badge/⬇%20Servidor%20Linux-vigia--server__1.3.0__amd64.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.3.0_amd64.deb)
 &nbsp;&nbsp;
-[![Descargar Cliente Linux](https://img.shields.io/badge/⬇%20Cliente%20Linux-vigia--client__1.2.9__all.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.9_all.deb)
+[![Descargar Cliente Linux](https://img.shields.io/badge/⬇%20Cliente%20Linux-vigia--client__1.3.0__all.deb-E95420?style=for-the-badge&logo=debian&logoColor=white)](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.3.0_all.deb)
 
 </div>
 
@@ -33,12 +33,20 @@
 
 | | Servidor (profesor) | Cliente (alumno) |
 |:---:|:---:|:---:|
-| **Windows** | [vigia-server-setup.exe](https://github.com/arnauj/vigia/releases/download/v1.2.9/vigia-server-setup.exe) | [vigia-client-setup.exe](https://github.com/arnauj/vigia/releases/download/v1.2.9/vigia-client-setup.exe) |
-| **Linux .deb** | [vigia-server_1.2.9_amd64.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.2.9_amd64.deb) | [vigia-client_1.2.9_all.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.2.9_all.deb) |
+| **Windows** | [vigia-server-setup.exe](https://github.com/arnauj/vigia/releases/download/v1.3.0/vigia-server-setup.exe) | [vigia-client-setup.exe](https://github.com/arnauj/vigia/releases/download/v1.3.0/vigia-client-setup.exe) |
+| **Linux .deb** | [vigia-server_1.3.0_amd64.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-server_1.3.0_amd64.deb) | [vigia-client_1.3.0_all.deb](https://github.com/arnauj/vigia/raw/master/dist/vigia-client_1.3.0_all.deb) |
 
 </div>
 
 ---
+
+## Novedades de la versión 1.3.0
+
+- **Control desde el móvil.** En **Configuración → Control desde el móvil** aparece un código QR. Léelo con la app [arnauj.github.io/vigia](https://arnauj.github.io/vigia/) o con la cámara del teléfono para ver las pantallas, chatear, bloquear, enviar mensajes y comandos, compartir la pantalla del profesor y manejar los equipos con el dedo. [Cómo se usa](#control-desde-el-móvil).
+- **Panel protegido.** Antes, cualquier equipo de la red podía abrir `http://IP:5000` y usar el panel. Ahora solo funciona en el equipo del profesor y en los dispositivos vinculados. Para abrirlo en otro ordenador, vincúlalo con el código.
+- **Sin Internet.** El panel lleva dentro sus librerías y tipografías: abre antes y funciona en un aula sin conexión.
+- **Menos tráfico.** Las miniaturas que no cambian no se reenvían, y los avisos entre alumnos y panel llegan solo a quien los necesita.
+- **Vídeo en directo con aiortc 1.18.** Con esa versión la vista en directo pasaba a imágenes JPEG sin avisar. Actualiza también los clientes.
 
 ## Novedades de la versión 1.2.9
 
@@ -88,7 +96,7 @@
 
 > Para actualizar hay que instalar los **dos** paquetes: el servidor en el equipo del profesor y el cliente en cada alumno (el chat, la pizarra, el ratón preciso y las ventanas nuevas necesitan el cliente nuevo).
 >
-> Los instaladores de Windows actualizados se distribuyen en [GitHub Releases](https://github.com/arnauj/vigia/releases). Las copias de `dist/installers` en el repositorio corresponden a la versión 1.2.9.
+> Los instaladores de Windows actualizados se distribuyen en [GitHub Releases](https://github.com/arnauj/vigia/releases). Las copias de `dist/installers` en el repositorio corresponden a la versión 1.3.0.
 
 ## ¿Qué es VIGIA?
 
@@ -144,7 +152,7 @@ otro equipo se mantiene la selección del navegador.
 
 Si al actualizar sigue apareciendo el selector bloqueado de Chrome, **solo hace
 falta actualizar el servidor**, no los clientes. Cierra la ventana de VIGIA,
-reinstala el nuevo paquete con `sudo apt install --reinstall ./vigia-server_1.2.9_amd64.deb`
+reinstala el nuevo paquete con `sudo apt install --reinstall ./vigia-server_1.3.0_amd64.deb`
 y vuelve a abrir **VIGIA Servidor**. El instalador detiene el servicio y también
 las instancias de `/opt/vigia-server/server.py` abiertas por un lanzador anterior,
 y comprueba que la versión nueva responde antes de anunciar que está activo. También puedes abrir `http://localhost:5000/?capture=server`
@@ -152,7 +160,7 @@ en el equipo del profesor para elegir explícitamente la captura directa.
 
 El panel muestra la versión en el título y se puede comprobar el proceso activo
 con `curl http://localhost:5000/api/version`. Debe devolver
-`{"app":"vigia-server","version":"1.2.9"}`. El lanzador ya no reutiliza
+`{"app":"vigia-server","version":"1.3.0"}`. El lanzador ya no reutiliza
 un puerto ocupado sin verificar la versión del servidor. Si sigue apareciendo
 el error antiguo con «sesión unknown» y el consejo de instalación duplicado,
 el proceso que responde todavía tiene el código anterior.
@@ -261,7 +269,7 @@ Los paquetes `.deb` están en [`dist/`](dist/). Descárgalos desde los botones d
 **En el equipo del profesor (servidor):**
 
 ```bash
-sudo apt install ./vigia-server_1.2.9_amd64.deb
+sudo apt install ./vigia-server_1.3.0_amd64.deb
 ```
 
 Aparece **VIGIA Servidor** en el menú de inicio. El servidor arranca automáticamente al iniciar sesión.
@@ -269,7 +277,7 @@ Aparece **VIGIA Servidor** en el menú de inicio. El servidor arranca automátic
 **En los equipos de los alumnos (cliente):**
 
 ```bash
-sudo apt install ./vigia-client_1.2.9_all.deb
+sudo apt install ./vigia-client_1.3.0_all.deb
 ```
 
 Durante la instalación se pedirá la IP del servidor (se sugiere automáticamente). El cliente arranca solo al iniciar sesión.
@@ -360,6 +368,22 @@ python3 client.py 192.168.X.X
 
 ---
 
+## Control desde el móvil
+
+1. Conecta el teléfono a la misma red que el equipo del profesor.
+2. En VIGIA abre **Configuración → Control desde el móvil** y pulsa **Vincular un móvil**.
+3. En el teléfono abre [arnauj.github.io/vigia](https://arnauj.github.io/vigia/), pulsa **Leer código QR** y apunta a la pantalla. También sirve la cámara del teléfono o escribir a mano la dirección y el código.
+
+El código vale para un solo dispositivo y caduca a los cinco minutos. El teléfono queda vinculado para las siguientes clases; en esa misma sección puedes desvincularlo.
+
+La web de GitHub Pages solo lee el código y abre la dirección del equipo del profesor. Las pantallas y los mensajes van directos por la red del aula.
+
+Al controlar un equipo: toca para hacer clic, mantén pulsado para el botón derecho, desliza para desplazar y usa dos dedos para el zoom. Con **Arrastrar**, el dedo mueve con el botón pulsado.
+
+Si el teléfono no conecta, comprueba que la Wi-Fi no aísla los dispositivos entre sí (habitual en redes de invitados) y que el cortafuegos permite el puerto 5000.
+
+---
+
 ## Requisitos del sistema
 
 | | Windows | Linux |
@@ -446,6 +470,7 @@ pip3 install --break-system-packages <paquete>
 ```
 vigia/
 ├── server.py                  — Servidor Flask + Socket.IO (profesor)
+├── movil.py                   — Vinculación de móviles por QR y permisos de acceso
 ├── client.py                  — Cliente del alumno (captura, control remoto, WebRTC)
 ├── vigia_ui.py                — Ventanas del alumno en HTML (GTK + WebKit2GTK)
 ├── ui/                        — Páginas del alumno: mensaje, chat y bloqueo (mismo diseño que el panel)
@@ -474,15 +499,18 @@ vigia/
 ├── test_ui_html.py            — Tests de las ventanas HTML del alumno (WebKit)
 ├── test_*_browser.py          — Pruebas del panel en Chrome (playwright)
 ├── templates/
-│   └── dashboard.html         — Panel SPA del profesor (JS vanilla + Socket.IO)
+│   ├── dashboard.html         — Panel SPA del profesor (JS vanilla + Socket.IO)
+│   └── movil.html             — Página para manejar el aula desde el móvil
+├── static/                    — Código de la página móvil y librerías locales (vendor/)
+├── docs/                      — Lector de QR publicado en GitHub Pages
 ├── img/
 │   ├── logo2.png
 │   ├── logo2_mini.png
 │   ├── icon-192.png           — Icono PWA/Chrome app
 │   └── icon-512.png
 └── dist/
-    ├── vigia-server_1.2.9_amd64.deb
-    ├── vigia-client_1.2.9_all.deb
+    ├── vigia-server_1.3.0_amd64.deb
+    ├── vigia-client_1.3.0_all.deb
     └── installers/
         ├── vigia-server-setup.exe
         └── vigia-client-setup.exe
