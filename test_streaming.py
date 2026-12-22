@@ -230,40 +230,40 @@ class TestServerStreaming(unittest.TestCase):
     def test_panel_theme_is_saved_and_only_reaches_dashboards(self):
         with tempfile.TemporaryDirectory() as tmp, \
              patch.object(self.server, '_PANEL_SETTINGS_FILE', os.path.join(tmp, 'panel.json')), \
-             patch.object(self.server, '_panel_settings', {'theme': 'dark', 'density': 'm'}):
+             patch.object(self.server, '_panel_settings', {'theme': 'dark', 'size': 280}):
             self.teacher.emit('update_panel_settings', {'theme': 'light'})
             self.assertEqual(self.events(self.teacher, 'panel_settings'),
-                             [{'theme': 'light', 'density': 'm'}])
+                             [{'theme': 'light', 'size': 280}])
             # Es del panel: los alumnos no lo reciben.
             self.assertEqual(self.events(self.student, 'panel_settings'), [])
             dashboard = self.peer()
             dashboard.emit('register_teacher')
             self.assertEqual(self.events(dashboard, 'panel_settings'),
-                             [{'theme': 'light', 'density': 'm'}])
+                             [{'theme': 'light', 'size': 280}])
             # Persistente: sobrevive a reiniciar el servidor.
-            self.assertEqual(self.server._load_panel_settings(), {'theme': 'light', 'density': 'm'})
+            self.assertEqual(self.server._load_panel_settings(), {'theme': 'light', 'size': 280})
             # La página ya sale pintada con el tema guardado (sin parpadeo).
             page = self.server.app.test_client().get('/').get_data(as_text=True)
             self.assertIn('data-theme="light"', page)
             # Valores inválidos: se conserva lo anterior; cada campo por separado.
-            self.teacher.emit('update_panel_settings', {'theme': 'rosa', 'density': 'l'})
+            self.teacher.emit('update_panel_settings', {'theme': 'rosa', 'size': 400})
             self.assertEqual(self.events(self.teacher, 'panel_settings'),
-                             [{'theme': 'light', 'density': 'l'}])
+                             [{'theme': 'light', 'size': 400}])
             self.teacher.emit('update_panel_settings', 'basura')
             self.assertEqual(self.events(self.teacher, 'panel_settings'),
-                             [{'theme': 'light', 'density': 'l'}])
+                             [{'theme': 'light', 'size': 400}])
 
     def test_panel_settings_file_garbage_falls_back_to_dark(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, 'panel.json')
             with patch.object(self.server, '_PANEL_SETTINGS_FILE', path):
-                self.assertEqual(self.server._load_panel_settings(), {'theme': 'dark', 'density': 'm'})
+                self.assertEqual(self.server._load_panel_settings(), {'theme': 'dark', 'size': 280})
                 with open(path, 'w', encoding='utf-8') as f:
-                    f.write('{"theme": "light", "density": 7')
-                self.assertEqual(self.server._load_panel_settings(), {'theme': 'dark', 'density': 'm'})
+                    f.write('{"theme": "light", "size": 7')
+                self.assertEqual(self.server._load_panel_settings(), {'theme': 'dark', 'size': 280})
                 with open(path, 'w', encoding='utf-8') as f:
                     f.write('["light"]')
-                self.assertEqual(self.server._load_panel_settings(), {'theme': 'dark', 'density': 'm'})
+                self.assertEqual(self.server._load_panel_settings(), {'theme': 'dark', 'size': 280})
 
     def test_student_rename_is_saved_and_applied_on_reconnect(self):
         with tempfile.TemporaryDirectory() as tmp, \

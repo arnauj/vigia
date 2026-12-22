@@ -143,6 +143,7 @@ def main():
                 panel.goto(f'http://127.0.0.1:{port}', wait_until='networkidle')
                 panel.wait_for_function('Object.keys(students).length === 4')
                 panel.evaluate('abrirSettings()')
+                panel.click('#cfg-tab-movil')
                 panel.click('#movil-mostrar')
                 panel.wait_for_selector('#movil-qr svg')
                 if panel.locator('#movil-ip').is_visible():      # solo sale si hay varias redes
@@ -379,7 +380,7 @@ def main():
 
                 # ── Desvincular desde el panel echa al móvil ──
                 panel.on('dialog', lambda d: d.accept())
-                panel.evaluate('abrirSettings()')
+                panel.evaluate('abrirSettings(); elegirPestana("movil")')
                 panel.click('.movil-fila button')
                 m.wait_for_selector('#vincular:not([hidden])')
                 foto('sin-vincular')

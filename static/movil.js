@@ -246,7 +246,7 @@ socket.on('full_student_list', lista => {
   repintarVista();
 });
 socket.on('student_connected', d => {
-  alumnos[d.sid] = { ...d, key: d.key || d.name, image: null, locked: false };
+  alumnos[d.sid] = { ...d, key: d.key || d.name, image: null, locked: !!d.locked };
   pintarAlumnos(); repintarVista(); pintarEstadoChat();
   if (conversacion === alumnos[d.sid].key) socket.emit('chat_open', { sid: d.sid });
 });
@@ -476,20 +476,28 @@ function abrirComando(sids) {
     if (!a.length) { aviso('No hay alumnos conectados.', true); return; }
     const cmd_id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     a.reverse().forEach(sid => {
-      const estado = h('span', {}, ico('loader', 'gira')), salida = h('div', { class: 'salida' }, h('b', {}, estado, alumnos[sid].name));
+      const estado = h('button', { type: 'button', class: 'parar', title: 'Parar', 'aria-label': 'Parar el comando',
+        onclick: () => socket.emit('cancel_command', { cmd_id }) }, ico('loader', 'gira')), salida = h('div', { class: 'salida' }, h('b', {}, estado, alumnos[sid].name));
       _salidas.set(`${cmd_id}-${sid}`, { estado, salida });
       caja.prepend(salida);
     });
     socket.emit('run_command', { sids: a, command, cmd_id });
     orden.value = '';
   } }, orden, h('button', { class: 'boton principal', 'aria-label': 'Ejecutar' }, ico('send'))), caja],
-  { sub: `En: ${nombresDe(sids)}`, alCerrar: () => _salidas.clear() });
+  { sub: `En: ${nombresDe(sids)}. Como administrador; toca la rueda para parar.`, alCerrar: () => _salidas.clear() });
   orden.focus();
 }
+socket.on('command_progress', d => {        // comandos largos: lo que llevan escrito
+  const s = _salidas.get(`${d.cmd_id}-${d.sid}`);
+  if (!s) return;
+  s.salida.querySelectorAll('pre').forEach(p => p.remove());
+  s.salida.append(h('pre', {}, (d.stdout + (d.stderr ? '\n' + d.stderr : '')).slice(-4000)));
+});
 socket.on('command_result', d => {
   const s = _salidas.get(`${d.cmd_id}-${d.sid}`);
   if (!s) return;
   s.estado.replaceChildren(ico(d.returncode === 0 ? 'check' : 'x'));
+  s.estado.disabled = true;
   s.salida.querySelectorAll('pre').forEach(p => p.remove());
   if (d.stdout) s.salida.append(h('pre', {}, d.stdout));
   if (d.stderr) s.salida.append(h('pre', { class: 'error' }, d.stderr));

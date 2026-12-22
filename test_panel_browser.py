@@ -11,6 +11,7 @@ import logging
 import os
 import queue
 import shutil
+import sys
 import socket
 import tempfile
 import threading
@@ -22,6 +23,9 @@ from playwright.sync_api import sync_playwright
 import socketio
 
 import server
+
+
+CAPTURAS = sys.argv[1] if len(sys.argv) > 1 else None
 
 
 def main():
@@ -83,27 +87,33 @@ def main():
                 assert page.evaluate('document.documentElement.dataset.theme') == 'light'
                 assert page.evaluate('document.documentElement.dataset.bsTheme') == 'light'
                 other.wait_for_function('document.documentElement.dataset.theme === "light"')
-                page.click('[data-density="l"]')
+                page.locator('#size-wrap .card-size').fill('430')
                 other.wait_for_function(
-                    'document.getElementById("grid").style.getPropertyValue("--card-w") === "400px"')
-                assert server._load_panel_settings() == {'theme': 'light', 'density': 'l'}
+                    'document.getElementById("grid").style.getPropertyValue("--card-w") === "430px"')
+                assert server._load_panel_settings() == {'theme': 'light', 'size': 430}
                 # Al volver a abrir el panel sale ya en claro (sin parpadeo).
                 assert 'data-theme="light"' in urllib.request.urlopen(url).read().decode()
                 page.reload(wait_until='networkidle')
                 page.wait_for_function('Object.keys(students).length === 2')
                 assert page.evaluate('document.documentElement.dataset.theme') == 'light'
-                assert page.get_attribute('[data-density="l"]', 'aria-pressed') == 'true'
+                assert page.input_value('#size-wrap .card-size') == '430'
                 # Configuración ofrece el mismo selector y vuelve a oscuro.
                 page.evaluate('abrirSettings()')
-                for width, columns in [(390, 1), (1024, 2), (1440, 3)]:
+                assert page.locator('.settings-panel:visible').count() == 1
+                for width, columns in [(390, 1), (1024, 2), (1440, 2)]:
                     page.set_viewport_size({'width': width, 'height': 900})
-                    assert page.evaluate("""cols => {
-                        const box = document.querySelector('#settings-box');
-                        const grid = document.querySelector('.settings-grid');
-                        return box.offsetWidth === innerWidth && box.offsetHeight === innerHeight &&
-                            box.scrollWidth <= box.clientWidth &&
-                            getComputedStyle(grid).gridTemplateColumns.split(' ').length === cols;
-                    }""", columns), width
+                    for tab in ('general', 'imagen', 'alumnos', 'movil'):
+                        page.click(f'#cfg-tab-{tab}')
+                        assert page.evaluate("""([tab, cols]) => {
+                            const box = document.querySelector('#settings-box');
+                            const grid = document.querySelector(`#cfg-panel-${tab} .settings-grid`);
+                            return box.offsetWidth === innerWidth && box.scrollWidth <= box.clientWidth &&
+                                getComputedStyle(grid).gridTemplateColumns.split(' ').length === (tab === 'movil' ? 1 : cols);
+                        }""", [tab, columns]), (width, tab)
+                        if CAPTURAS and width != 1024:
+                            page.screenshot(path=f'{CAPTURAS}/cfg-{tab}-{width}.png')
+                page.keyboard.press('Home')     # flechas/Inicio/Fin entre pestañas
+                assert page.evaluate('document.activeElement.id') == 'cfg-tab-general'
                 page.click('#settings-box [data-theme-choice="dark"]')
                 page.evaluate('cerrarSettings()')
                 assert page.evaluate('document.documentElement.dataset.theme') == 'dark'
@@ -160,6 +170,7 @@ def main():
                 page.wait_for_function('students[Object.keys(students).find(k => students[k].key === "ana - pc01")].name === "Ana"')
                 page.once('dialog', lambda dialog: dialog.accept('1º ESO A'))
                 page.evaluate('abrirSettings()')
+                page.click('#cfg-tab-alumnos')
                 page.click('#settings-box button:has-text("Nuevo grupo")')
                 page.wait_for_function('_studentGroups.current === "1º ESO A"')
                 other.wait_for_function('document.getElementById("group-select").value === "1º ESO A"')
@@ -193,7 +204,7 @@ def main():
             for peer in peers:
                 if peer.connected:
                     peer.disconnect()
-    print('PASS: tema claro/oscuro guardado y sincronizado, densidad, grupos de nombres, atajos, menú de tarjeta y bloqueo; sin errores JavaScript.')
+    print('PASS: tema claro/oscuro guardado y sincronizado, tamaño de tarjeta, pestañas de Configuración, grupos de nombres, atajos, menú de tarjeta y bloqueo; sin errores JavaScript.')
 
 
 if __name__ == '__main__':

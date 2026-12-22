@@ -31,6 +31,7 @@ import screen_capture
 import kwin_info
 import movil
 import tunel
+import vigia_firma
 from vigia_version import VERSION
 from streaming import PRESETS, normalize_config
 
@@ -208,8 +209,9 @@ _class_settings = _load_class_settings()
 # el lanzador abre Chrome con un perfil temporal. La plantilla las recibe ya
 # al pintar la página, así que el tema no parpadea al abrir el panel.
 _PANEL_THEMES = ('dark', 'light')
-_PANEL_DENSITIES = ('s', 'm', 'l')
-_PANEL_SETTINGS_DEFAULT = {'theme': 'dark', 'density': 'm'}
+_CARD_MIN, _CARD_MAX = 160, 720        # ancho de las tarjetas en px
+_CARD_ANTIGUAS = {'s': 200, 'm': 280, 'l': 400}     # «density» hasta la 1.4
+_PANEL_SETTINGS_DEFAULT = {'theme': 'dark', 'size': 280}
 _PANEL_SETTINGS_FILE = os.path.join(os.path.dirname(_CLASS_SETTINGS_FILE), 'panel.json')
 
 
@@ -218,8 +220,9 @@ def normalize_panel_settings(data, current=None):
     if isinstance(data, dict):
         if data.get('theme') in _PANEL_THEMES:
             settings['theme'] = data['theme']
-        if data.get('density') in _PANEL_DENSITIES:
-            settings['density'] = data['density']
+        size = data.get('size', _CARD_ANTIGUAS.get(str(data.get('density'))))
+        if isinstance(size, int) and not isinstance(size, bool):
+            settings['size'] = max(_CARD_MIN, min(_CARD_MAX, size))
     return settings
 
 
@@ -708,6 +711,7 @@ def on_disconnect():
     _teacher_sids.discard(request.sid)
     _fuera.discard(request.sid)
     acceso = _accesos.pop(request.sid, None)
+    _limpiar_consolas(request.sid)
     for student_sid, viewer in list(viewers.items()):
         if viewer['prof_sid'] == request.sid:
             viewers.pop(student_sid, None)
@@ -756,7 +760,12 @@ def on_register(data):
         'vstream': bool(caps.get('vstream')),
         'clipboard': bool(caps.get('clipboard')),
         'webrtc': caps.get('webrtc'),  # None: cliente anterior, intentar negociar
+        'consola': bool(caps.get('consola')),
+        'equipo': str(caps.get('id') or f'{client_ip}|{key.rpartition(" - ")[2]}')[:300],
     }
+    # El bloqueo es del EQUIPO: ni reiniciar ni entrar con otro usuario lo quita.
+    bloqueado = students[request.sid]['equipo'] in _bloqueados
+    students[request.sid]['locked'] = bloqueado
     print(f"[+] Registrado: {name}  ({client_ip})")
     emit('registered', {'status': 'ok', 'sid': request.sid})
     if key in _chat_abiertos:
@@ -769,7 +778,10 @@ def on_register(data):
         'connected_at': now, 'vstream': students[request.sid]['vstream'],
         'webrtc': students[request.sid]['webrtc'],
         'clipboard': students[request.sid]['clipboard'],
+        'consola': students[request.sid]['consola'], 'locked': bloqueado,
     }, to='professors')
+    if bloqueado or caps.get('id'):
+        _aplicar_bloqueo(request.sid)
     # Alumno que llega con la clase ya empezada: se le manda la configuración
     # del vídeo; el siguiente fotograma clave (≤2 s) le compone la imagen.
     if _teacher_stream['active'] and not _teacher_stream['sids']:
@@ -869,6 +881,7 @@ def on_request_students(_data=None):
             'vstream': data.get('vstream', False),
             'webrtc': data.get('webrtc'),
             'clipboard': data.get('clipboard', False),
+            'consola': data.get('consola', False),
         })
     emit('full_student_list', payload)
 
@@ -878,7 +891,7 @@ def on_request_students(_data=None):
 def on_quit_student(data):
     sid = data.get('sid')
     if sid in students:
-        socketio.emit('quit_app', {}, to=sid)
+        _apagar(sid)
         print(f"[*] Apagando equipo: {students[sid]['name']}")
 
 
@@ -886,7 +899,7 @@ def on_quit_student(data):
 @solo_profesor
 def on_quit_all_students(_data):
     for sid in list(students.keys()):
-        socketio.emit('quit_app', {}, to=sid)
+        _apagar(sid)
     print(f"[*] Apagando todos los equipos")
 
 
@@ -1084,9 +1097,13 @@ def on_lock_student(data):
     sid = data.get('sid')
     locked = bool(data.get('locked', True))
     if sid in students:
-        students[sid]['locked'] = locked
-        socketio.emit('lock_screen' if locked else 'unlock_screen', {}, to=sid)
-        socketio.emit('student_lock_state', {'sid': sid, 'locked': locked}, to='professors')
+        equipo = students[sid]['equipo']
+        (_bloqueados.add if locked else _bloqueados.discard)(equipo)
+        # Dos sesiones abiertas en el mismo equipo se bloquean a la vez.
+        for otro in [s for s, d in list(students.items()) if d['equipo'] == equipo]:
+            students[otro]['locked'] = locked
+            _aplicar_bloqueo(otro)
+            socketio.emit('student_lock_state', {'sid': otro, 'locked': locked}, to='professors')
         print(f"[*] {students[sid]['name']} -> {'BLOQUEADO' if locked else 'desbloqueado'}")
 
 
@@ -2052,33 +2069,206 @@ def on_teacher_screenshot(data):
 def on_run_command(data):
     sids = data.get('sids', [])
     cmd = data.get('command', '').strip()
-    cmd_id = data.get('cmd_id', '')
+    cmd_id = str(data.get('cmd_id', ''))
     if not cmd or not sids:
         return
-    payload = {'command': cmd, 'cmd_id': cmd_id}
+    admin = data.get('como') != 'usuario'
     sent = 0
     for sid in sids:
         if sid in students:
-            socketio.emit('exec_command', payload, to=sid)
+            agente = _agente_de(sid) if admin else None
+            _ordenes[(cmd_id, agente or sid)] = sid
+            if agente:
+                _ordenar(agente, {'op': 'ejecutar', 'cmd': cmd, 'cmd_id': cmd_id})
+            else:
+                socketio.emit('exec_command', {'command': cmd, 'cmd_id': cmd_id}, to=sid)
             sent += 1
     print(f"[>_] Comando enviado a {sent} cliente(s): {cmd[:80]}")
 
 
-@socketio.on('command_output')
-def on_command_output(data):
-    sid = request.sid
+@socketio.on('cancel_command')
+@solo_profesor
+def on_cancel_command(data):
+    """Para un comando en marcha en los equipos que aún no han terminado."""
+    cmd_id = str((data or {}).get('cmd_id', ''))
+    for (orden, destino), sid in list(_ordenes.items()):
+        if orden == cmd_id and (destino in _agentes or students.get(sid, {}).get('consola')):
+            _ordenar(destino, {'op': 'parar', 'cmd_id': cmd_id})
+
+
+def _resultado_comando(evento, data, terminado):
+    clave = (str(data.get('cmd_id', '')), request.sid)
+    sid = _ordenes.pop(clave, None) if terminado else _ordenes.get(clave)
     if sid not in students:
         return
-    socketio.emit('command_result', {
+    socketio.emit(evento, {
         'sid': sid,
         'name': students[sid]['name'],
-        'cmd_id': data.get('cmd_id', ''),
+        'cmd_id': clave[0],
         'command': data.get('command', ''),
         'stdout': data.get('stdout', ''),
         'stderr': data.get('stderr', ''),
-        'returncode': data.get('returncode', -1),
+        'returncode': data.get('returncode', -1) if terminado else None,
         'cwd': data.get('cwd', ''),
+        'admin': request.sid in _agentes,
     }, to='professors')
+
+
+@socketio.on('command_partial')
+def on_command_partial(data):
+    _resultado_comando('command_progress', data, False)
+
+
+@socketio.on('command_output')
+def on_command_output(data):
+    _resultado_comando('command_result', data, True)
+
+
+# ── Servicio de administrador de los alumnos (vigia_agente.py) ───────────────
+
+_firmante = vigia_firma.Firmante()
+_agentes = {}           # sid del servicio → {equipo, nonce, i, listo}
+_bloqueados = set()     # equipos bloqueados (platform_utils.machine_key)
+_consolas = {}          # terminal → {prof, destino}
+_ordenes = {}           # (cmd_id, destino) → sid del alumno
+_orden_lock = threading.Lock()
+
+
+def _ordenar(destino, orden):
+    """Orden numerada a un servicio (firmada) o al cliente de un alumno."""
+    with _orden_lock:
+        quien = _agentes.get(destino) or students.get(destino)
+        if quien is None:
+            return
+        quien['i'] = quien.get('i', 0) + 1
+        orden = {**orden, 'i': quien['i']}
+        if destino in _agentes:
+            socketio.emit('agente_orden', _firmante.firmar({**orden, 'n': quien['nonce']}), to=destino)
+        else:
+            socketio.emit('consola', orden, to=destino)
+
+
+def _agente_de(sid, listo=True):
+    """sid del servicio de administrador del equipo de ese alumno, o None."""
+    equipo = students.get(sid, {}).get('equipo')
+    return next((a for a, d in list(_agentes.items()) if d['equipo'] == equipo and (d['listo'] or not listo)), None)
+
+
+def _aplicar_bloqueo(sid):
+    locked = students[sid]['locked']
+    agente = _agente_de(sid)
+    for a, d in list(_agentes.items()):
+        if d['listo'] and d['equipo'] == students[sid]['equipo']:
+            _ordenar(a, {'op': 'bloqueo', 'on': locked})
+    # «agente»: en Windows el velo lo pone el servicio y el cliente no lo repite.
+    socketio.emit('lock_screen' if locked else 'unlock_screen', {'agente': bool(agente)} if locked else {}, to=sid)
+
+
+def _apagar(sid):
+    agente = _agente_de(sid)
+    if agente:
+        _ordenar(agente, {'op': 'apagar'})
+    else:
+        socketio.emit('quit_app', {}, to=sid)
+
+
+@socketio.on('register_agente')
+def on_register_agente(data):
+    data = data if isinstance(data, dict) else {}
+    _agentes[request.sid] = {'equipo': str(data.get('id') or '')[:300], 'nonce': str(data.get('nonce') or '')[:100],
+                             'i': 0, 'listo': False}
+    emit('agente_clave', {'clave': _firmante.publica()})
+
+
+@socketio.on('agente_listo')
+def on_agente_listo(data):
+    agente = _agentes.get(request.sid)
+    if agente is None:
+        return
+    agente['listo'] = bool(data.get('ok')) and bool(_firmante.publica())
+    print(f"[+] Servicio de administrador de {_get_client_ip()}: "
+          f"{'listo' if agente['listo'] else 'está vinculado a otro servidor'}")
+    # Se reconecta solo tras un corte: repetirle el estado de su equipo.
+    for sid in [s for s, d in list(students.items()) if d['equipo'] == agente['equipo']]:
+        if agente['listo']:
+            _aplicar_bloqueo(sid)
+
+
+@socketio.on('consola_abrir')
+@solo_profesor
+def on_consola_abrir(data):
+    """Terminal interactiva en un equipo. Responde (acuse) {t, admin, aviso} o {error}."""
+    sid = data.get('sid')
+    if sid not in students:
+        return {'error': 'El alumno ya no está conectado.'}
+    admin = data.get('como') != 'usuario'
+    destino = _agente_de(sid) if admin else None
+    aviso = ''
+    if admin and destino is None:
+        aviso = ('Este equipo está vinculado a otro servidor VIGIA. Reinstala el cliente para usar aquí la consola de administrador.'
+                 if _agente_de(sid, listo=False) else
+                 'Sin permisos de administrador: instala la última versión del cliente en este equipo.')
+    if destino is None and not students[sid]['consola']:
+        return {'error': 'El cliente de este equipo es antiguo y no tiene consola interactiva.'}
+    destino = destino or sid
+    t = secrets.token_urlsafe(9)
+    _consolas[t] = {'prof': request.sid, 'destino': destino}
+    _ordenar(destino, {'op': 'abrir', 't': t, 'cols': data.get('cols'), 'filas': data.get('filas')})
+    return {'t': t, 'admin': destino in _agentes, 'aviso': aviso}
+
+
+@socketio.on('consola_orden')
+@solo_profesor
+def on_consola_orden(data):
+    """Teclas, tamaño o cierre. El panel espera el acuse antes de mandar más."""
+    consola = _consolas.get(data.get('t'))
+    if consola is None or consola['prof'] != request.sid or data.get('op') not in ('escribir', 'tam', 'cerrar'):
+        return False
+    orden = {k: data[k] for k in ('op', 't', 'cols', 'filas') if k in data}
+    if data['op'] == 'escribir':
+        orden['d'] = str(data.get('d', ''))[:200000]
+    _ordenar(consola['destino'], orden)
+    return True
+
+
+@socketio.on('consola_salida')
+def on_consola_salida(data):
+    consola = _consolas.get(data.get('t'))
+    if consola and consola['destino'] == request.sid:
+        socketio.emit('consola_salida', {'t': data['t'], 'd': data.get('d', b'')}, to=consola['prof'])
+    return True
+
+
+@socketio.on('consola_fin')
+def on_consola_fin(data):
+    consola = _consolas.get(data.get('t'))
+    if consola and consola['destino'] == request.sid:
+        _consolas.pop(data['t'], None)
+        socketio.emit('consola_fin', {k: data.get(k) for k in ('t', 'codigo', 'error')}, to=consola['prof'])
+
+
+def _limpiar_consolas(sid):
+    """Se fue un panel (cerrar sus terminales) o un equipo (avisar al panel)."""
+    agente = _agentes.pop(sid, None)
+    for alumno, d in list(students.items()):
+        if agente and d['locked'] and d['equipo'] == agente['equipo']:
+            _aplicar_bloqueo(alumno)        # que lo cubra al menos el cliente
+    for t, consola in list(_consolas.items()):
+        if consola['prof'] == sid:
+            _consolas.pop(t, None)
+            _ordenar(consola['destino'], {'op': 'cerrar', 't': t})
+        elif consola['destino'] == sid:
+            _consolas.pop(t, None)
+            socketio.emit('consola_fin', {'t': t, 'error': 'Se ha perdido la conexión con el equipo.'},
+                          to=consola['prof'])
+    for clave, alumno in list(_ordenes.items()):
+        if clave[1] == sid:
+            _ordenes.pop(clave, None)
+            if alumno in students:
+                socketio.emit('command_result', {
+                    'sid': alumno, 'name': students[alumno]['name'], 'cmd_id': clave[0], 'command': '', 'stdout': '',
+                    'stderr': 'Se ha perdido la conexión con el equipo.', 'returncode': -1, 'cwd': '',
+                    'admin': False}, to='professors')
 
 
 @socketio.on('send_message_to_many')

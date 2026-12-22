@@ -27,6 +27,7 @@ jobs:
           python test_chat.py -v
           python test_movil.py -v
           python test_tunel.py -v
+          pip install cryptography && python test_consola.py -v
 
   test-windows:
     runs-on: windows-latest
@@ -44,6 +45,7 @@ jobs:
           python test_platform_utils.py -v
           python test_movil.py -v
           python test_tunel.py -v
+          pip install cryptography && python test_consola.py -v
 
   # ── Build Linux (.deb) ─────────────────────────────────────────────────────
   build-linux:
@@ -91,6 +93,8 @@ jobs:
             & $iscc "/DVigiaVersion=$version" "vigia-$role.iss"
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+      - name: Instalar y probar bloqueo y consola
+        run: python test_equipo_real.py
       - uses: actions/upload-artifact@v4
         with:
           name: vigia-windows-executables

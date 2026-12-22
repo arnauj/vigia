@@ -6,6 +6,9 @@ flask>=3.0
 flask-socketio>=5.3
 simple-websocket>=1.0
 
+# Firma de las órdenes de administrador (servidor y cliente)
+cryptography>=42
+
 # Cliente
 python-socketio[client]>=5.10
 websocket-client>=1.7

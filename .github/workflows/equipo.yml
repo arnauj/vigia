@@ -1,0 +1,53 @@
+name: VIGIA - Bloqueo y consola en un equipo real
+
+# Instala el cliente en máquinas desechables y comprueba el bloqueo y la consola.
+on:
+  push:
+    branches-ignore: [master, main]
+    paths: ['client.py', 'vigia_*.py', 'platform_utils.py', 'test_equipo_real.py', 'test_consola.py', 'build_debs.sh', 'vigia-client.iss', '.github/workflows/equipo.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install flask flask-socketio simple-websocket "python-socketio[client]" websocket-client mss Pillow cryptography
+      - run: python test_consola.py -v
+      - run: bash build_debs.sh
+      - run: sudo apt-get update -qq; sudo modprobe uinput || (sudo apt-get install -y linux-modules-extra-$(uname -r) && sudo modprobe uinput)
+      - run: python test_equipo_real.py
+      - if: always()
+        run: sudo journalctl -u vigia-agente -u vigia-input --no-pager | tail -80
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements_windows.txt pyinstaller
+      - run: python test_consola.py -v
+      - shell: cmd
+        run: build_windows.bat
+      - run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" vigia-client.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - run: python test_equipo_real.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: capturas
+          path: capturas
+          if-no-files-found: ignore

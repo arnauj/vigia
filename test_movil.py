@@ -153,7 +153,8 @@ class Servidor(unittest.TestCase):
     def test_todo_evento_de_control_esta_protegido(self):
         """Un evento nuevo sin @solo_profesor sería un agujero: decidirlo aquí."""
         libres = {'connect', 'disconnect', 'register_teacher', 'register', 'screenshot', 'chat_reply',
-                  'command_output', 'remote_frame', 'screen_info', 'clipboard_data',
+                  'command_output', 'command_partial', 'register_agente', 'agente_listo', 'consola_salida', 'consola_fin',
+                  'remote_frame', 'screen_info', 'clipboard_data',
                   'webrtc_answer', 'webrtc_ice'}     # del alumno, o con su propia comprobación
         with open(os.path.join(DIR, 'server.py'), encoding='utf-8') as f:
             pares = re.findall(r"@socketio\.on\('(\w+)'\)\n(\S+)", f.read())

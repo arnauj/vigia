@@ -118,7 +118,7 @@ build_deb.sh
 - **WebRTC P2P.** Video UDP (H.264/VP9) si `python3-aiortc` está instalado.
 - **DataChannels separados.** `vigia-mouse` (unordered) y `vigia-input` (ordered).
 - **Pizarra/overlay.** Dibujo en cliente vía `vigia_overlay.py` (GTK+Cairo).
-- **Terminal remota.** `exec_command` en cliente con cwd persistente, devuelve stdout/stderr.
+- **Terminal remota.** Interactiva por `consola_abrir`/`consola_orden` (vigia_terminal.py) y comandos sueltos por `run_command`; como administrador van firmadas a vigia_agente.py. Ver CLAUDE.md.
 - **Portapapeles remoto.** Usa `xclip` o `xsel` en el cliente.
 - **Chrome --app prioritario.** Perfil temporal y `--class=vigia` para icono KDE.
 - **WebKit2GTK sin GPU.** Variables `WEBKIT_DISABLE_DMABUF_RENDERER`,

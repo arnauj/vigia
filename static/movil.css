@@ -290,3 +290,5 @@ button.fila:active, a.fila:active { background: var(--card-bg-2); }
   #vivo .mando { min-height: 40px; flex-direction: row; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition: none !important; } }
+
+.salida .parar { background: none; border: 0; padding: 0; color: inherit; line-height: 0; }

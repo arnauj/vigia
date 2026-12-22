@@ -14,6 +14,9 @@
   <link href="/static/vendor/geist.css?v={{ vigia_version }}" rel="stylesheet" />
   <link href="/static/vendor/bootstrap.min.css?v={{ vigia_version }}" rel="stylesheet" />
   <script src="/static/vendor/socket.io.min.js?v={{ vigia_version }}"></script>
+  <link href="/static/vendor/xterm.css?v={{ vigia_version }}" rel="stylesheet" />
+  <script src="/static/vendor/xterm.min.js?v={{ vigia_version }}" defer></script>
+  <script src="/static/vendor/xterm-fit.min.js?v={{ vigia_version }}" defer></script>
   <script src="/static/vendor/lucide.min.js?v={{ vigia_version }}"></script>
   <script src="/static/vendor/qrcode.min.js?v={{ vigia_version }}" defer></script>
   <script>
@@ -306,6 +309,10 @@
     .stat-dot.ok { background: var(--green); }
     .stat-dot.lock { background: var(--amber); }
     .stat-dot.off { background: var(--red); }
+    #size-wrap { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+    #size-wrap svg { width: 14px; height: 14px; }
+    #size-wrap svg:last-child { width: 16px; height: 16px; }
+    #size-wrap input { width: 120px; accent-color: var(--accent); cursor: pointer; }
     #search-wrap {
       flex: 0 1 300px; min-width: 200px;
       display: flex; align-items: center; gap: 8px;
@@ -1220,6 +1227,16 @@
       padding: 10px 18px; border-bottom: 1px solid var(--card-border);
       flex-shrink: 0; background: var(--code-bg);
     }
+    #terminal-como { margin-left: auto; }
+    #terminal-aviso {
+      padding: 8px 18px; font-size: 12.5px; color: var(--amber); background: var(--amber-soft);
+      border-bottom: 1px solid var(--card-border); flex-shrink: 0;
+    }
+    #terminal-aviso[hidden], #terminal-overlay .solo-comandos[hidden], #terminal-xterm[hidden] { display: none !important; }
+    /* Terminal interactiva de un equipo: ocupa casi toda la ventana */
+    #terminal-box.interactiva { width: min(1200px, 97vw); height: 90vh; max-height: 90vh; }
+    #terminal-xterm { flex: 1; min-height: 0; background: var(--code-bg); padding: 10px 4px 6px 12px; overflow: hidden; }
+    #terminal-xterm .xterm { height: 100%; }
     #terminal-prompt { color: var(--prompt); font-family: var(--font-mono); font-size: 14px; white-space: nowrap; }
     #terminal-cmd {
       flex: 1; background: transparent; border: none;
@@ -1231,7 +1248,7 @@
     #terminal-cmd:focus { border-bottom-color: var(--prompt); }
     #terminal-cmd::placeholder { color: var(--faint); }
     #terminal-output-wrap {
-      flex: 1; min-height: 120px; max-height: 420px; overflow-y: auto;
+      flex: 1; min-height: 120px; max-height: 60vh; overflow-y: auto;
       background: var(--code-bg);
     }
     .term-result {
@@ -1354,13 +1371,31 @@
       display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr);
       padding-bottom: 14px;
     }
-    @media (min-width: 960px) {
-      .settings-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .settings-students { grid-column: 2; grid-row: 2 / span 2; }
+    @media (min-width: 860px) {
+      .settings-grid:not(.una) { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
     }
-    @media (min-width: 1400px) {
-      .settings-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-      .settings-students { grid-column: 3; grid-row: 1 / span 2; }
+    /* Todo a la misma anchura cómoda aunque la ventana sea enorme */
+    .settings-head, .settings-tabs, .settings-panel { width: 100%; max-width: 1080px; margin-left: auto; margin-right: auto; }
+    .settings-grid.una { max-width: 640px; }
+    .settings-tabs {
+      display: flex; gap: 4px; margin-bottom: 18px; overflow-x: auto;
+      border-bottom: 1px solid var(--card-border);
+    }
+    .settings-tabs button {
+      display: inline-flex; align-items: center; gap: 7px; flex: 0 0 auto;
+      padding: 9px 14px; margin-bottom: -1px; background: none; border: 0;
+      border-bottom: 2px solid transparent; color: var(--muted);
+      font-size: 0.82rem; font-weight: 600; cursor: pointer; transition: color .15s, border-color .15s;
+    }
+    .settings-tabs button:hover { color: var(--text); }
+    .settings-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+    .settings-tabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+    .settings-tabs svg { width: 15px; height: 15px; }
+    .settings-tabs button[aria-selected="true"] svg { color: var(--accent); }
+    .settings-panel[hidden] { display: none; }
+    @media (max-width: 540px) {
+      .settings-tabs button { padding: 9px 10px; }
+      .settings-tabs svg { display: none; }
     }
     @media (max-width: 540px) {
       .settings-row { flex-wrap: wrap; }
@@ -1615,11 +1650,12 @@
     <input type="search" id="search-input" placeholder="Buscar alumno o equipo…" aria-label="Buscar alumno o equipo" autocomplete="off" />
     <kbd>Ctrl K</kbd>
   </label>
-  <div class="seg" role="group" aria-label="Tamaño de las tarjetas">
-    <button type="button" data-density="s" onclick="elegirDensidad('s')" title="Tarjetas pequeñas">S</button>
-    <button type="button" data-density="m" onclick="elegirDensidad('m')" title="Tarjetas medianas">M</button>
-    <button type="button" data-density="l" onclick="elegirDensidad('l')" title="Tarjetas grandes">L</button>
-  </div>
+  <label id="size-wrap" title="Tamaño de las pantallas">
+    <i data-lucide="layout-grid"></i>
+    <input type="range" class="card-size" min="160" max="720" step="10" aria-label="Tamaño de las pantallas"
+           oninput="aplicarTamano(+this.value)" onchange="elegirTamano(+this.value)" />
+    <i data-lucide="maximize"></i>
+  </label>
 </div>
 
 <!-- ── Barra de selección múltiple ── -->
@@ -1752,10 +1788,31 @@ function abrirSettings() {
   document.getElementById('movil-local').hidden = !local;
   document.getElementById('movil-remoto').hidden = local;
   document.getElementById('settings-overlay').classList.add('show');
-  (document.querySelector('#settings-box .preset-btn.active') ||
-   document.querySelector('#settings-box .preset-btn')).focus();
+  elegirPestana(_pestana, true);
   lucide.createIcons();
 }
+
+// Pestañas de Configuración: se reabre por la última usada.
+const _PESTANAS = ['general', 'imagen', 'alumnos', 'movil'];
+let _pestana = 'general';
+function elegirPestana(id, foco = false) {
+  _pestana = id;
+  _PESTANAS.forEach(p => {
+    const tab = document.getElementById(`cfg-tab-${p}`);
+    tab.setAttribute('aria-selected', String(p === id));
+    tab.tabIndex = p === id ? 0 : -1;
+    document.getElementById(`cfg-panel-${p}`).hidden = p !== id;
+  });
+  if (foco) document.getElementById(`cfg-tab-${id}`).focus();
+}
+document.addEventListener('keydown', e => {
+  if (e.target.getAttribute?.('role') !== 'tab') return;
+  const n = _PESTANAS.length, i = _PESTANAS.indexOf(_pestana);
+  const j = { ArrowRight: (i + 1) % n, ArrowLeft: (i + n - 1) % n, Home: 0, End: n - 1 }[e.key];
+  if (j === undefined) return;
+  e.preventDefault();
+  elegirPestana(_PESTANAS[j], true);
+});
 
 function cerrarSettings() {
   if (_movilCodigo) { _ocultarQrMovil(); socket.emit('movil_codigo_anular'); }
@@ -1936,8 +1993,7 @@ socket.on('class_settings', settings => {
 // Chrome con un perfil temporal. El servidor ya pinta <html data-theme> con lo
 // guardado, así que aquí solo se cambia al vuelo y se avisa a otros paneles.
 const _TEMA_COLOR_BARRA = { dark: '#141619', light: '#ffffff' };
-const _DENSIDADES = { s: 200, m: 280, l: 400 };
-let _panelSettings = { theme: 'dark', density: 'm', ...{{ (panel_settings or {}) | tojson }} };
+let _panelSettings = { theme: 'dark', size: 280, ...{{ (panel_settings or {}) | tojson }} };
 
 function aplicarTema(tema) {
   if (!_TEMA_COLOR_BARRA[tema]) return;
@@ -1956,30 +2012,30 @@ function elegirTema(tema) {
   socket.emit('update_panel_settings', { theme: tema });
 }
 
-function aplicarDensidad(densidad) {
-  if (!_DENSIDADES[densidad]) return;
-  document.getElementById('grid').style.setProperty('--card-w', _DENSIDADES[densidad] + 'px');
-  document.querySelectorAll('[data-density]').forEach(b =>
-    b.setAttribute('aria-pressed', String(b.dataset.density === densidad)));
+function aplicarTamano(px) {
+  document.getElementById('grid').style.setProperty('--card-w', px + 'px');
+  document.querySelectorAll('.card-size').forEach(r => { r.value = px; });
+  const val = document.getElementById('cfg-card-size-val');
+  if (val) val.textContent = px + ' px';
 }
 
-function elegirDensidad(densidad) {
-  if (!_DENSIDADES[densidad] || densidad === _panelSettings.density) return;
-  _panelSettings.density = densidad;
-  aplicarDensidad(densidad);
-  socket.emit('update_panel_settings', { density: densidad });
+function elegirTamano(px) {
+  aplicarTamano(px);
+  if (px === _panelSettings.size) return;
+  _panelSettings.size = px;
+  socket.emit('update_panel_settings', { size: px });
 }
 
 socket.on('panel_settings', settings => {
   _panelSettings = { ..._panelSettings, ...settings };
   aplicarTema(_panelSettings.theme);
-  aplicarDensidad(_panelSettings.density);
+  aplicarTamano(_panelSettings.size);
 });
 
 aplicarTema(_panelSettings.theme);
-aplicarDensidad(_panelSettings.density);
-// Los botones de tema de Configuración están después de este <script>.
-document.addEventListener('DOMContentLoaded', () => aplicarTema(_panelSettings.theme));
+aplicarTamano(_panelSettings.size);
+// Los controles de Configuración están después de este <script>.
+document.addEventListener('DOMContentLoaded', () => { aplicarTema(_panelSettings.theme); aplicarTamano(_panelSettings.size); });
 
 // ── Orden de las tarjetas (arrastrar y soltar, guardado en el servidor) ────
 // Se ordena por NOMBRE: el sid cambia en cada conexión. Los alumnos que no
@@ -2294,7 +2350,7 @@ socket.on('full_student_list', (list) => {
       name: s.name, key: s.key || s.name, ip: s.ip,
       image: s.image, last_seen: s.last_seen,
       connected_at: s.connected_at,
-      locked: s.locked || false,
+      locked: s.locked || false, consola: !!s.consola,
       vstream: !!s.vstream,   // sabe descodificar el vídeo del profesor
       webrtc: s.webrtc, clipboard: !!s.clipboard,
     };
@@ -2311,7 +2367,7 @@ socket.on('student_connected', (data) => {
     image: null, last_seen: '—',
     connected_at: data.connected_at,
     vstream: !!data.vstream,
-    webrtc: data.webrtc, clipboard: !!data.clipboard,
+    webrtc: data.webrtc, clipboard: !!data.clipboard, consola: !!data.consola, locked: !!data.locked,
   };
   // Alumno que llega con la pantalla ya compartida por vídeo: el servidor le
   // manda la configuración al registrarse, pero si no sabe descodificar hay
@@ -2319,6 +2375,7 @@ socket.on('student_connected', (data) => {
   if (_shareModo === 'video' && !data.vstream && !_shareSids)
     toast(`⚠️ ${data.name} no puede ver la pantalla compartida (falta python3-av)`, 'disconnect');
   renderCard(data.sid);
+  if (data.locked) updateLockState(data.sid, true);
   updateCount();
   toggleEmpty();
   toast(`✅ Conectado: ${data.name}`, 'connect');
@@ -2635,7 +2692,7 @@ document.addEventListener('keydown', (e) => {
     } else if (document.getElementById('link-overlay').classList.contains('show')) {
       cerrarLink();
     } else if (document.getElementById('terminal-overlay').classList.contains('show')) {
-      cerrarTerminal();
+      if (!_consola) cerrarTerminal();      // en la consola, Esc es del equipo (vim…)
     } else if (document.getElementById('compose-overlay').classList.contains('show')) {
       cerrarCompose();
     } else if (document.getElementById('modal-overlay').classList.contains('show')) {
@@ -5253,20 +5310,32 @@ socket.on('student_disconnected', (data) => {
 socket.on('student_renamed', () => setTimeout(() => Object.values(_chatWins).forEach(w => w.estado()), 0));
 
 // ── Terminal remoto ───────────────────────────────────────────────────────
+// Un equipo: terminal interactiva (xterm.js) con una PTY o ConPTY al otro lado.
+// Varios: el mismo comando en todos, con la salida de cada uno.
 let _termTarget = null;  // null = todos | string = sid individual | string[] = selección
+let _termComo = 'admin';
+let _consola = null;     // { t, xterm, … } mientras hay una interactiva abierta
 const _termCwd = {};     // {sid: cwd} — directorio actual por alumno
+const _comandosVivos = {};      // cmd_id → Set de sids que no han terminado
+
+function elegirPermisos(como) {
+  if (como === _termComo) return;
+  _termComo = como;
+  abrirTerminal(_termTarget);
+}
 
 function abrirTerminal(target = null) {
   _termTarget = target;
+  _cerrarConsola();
+  document.querySelectorAll('[data-como]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.como === _termComo)));
+  const interactiva = typeof target === 'string' && !!students[target]?.consola;
+  document.getElementById('terminal-box').classList.toggle('interactiva', interactiva);
+  document.getElementById('terminal-xterm').hidden = !interactiva;
+  document.querySelectorAll('#terminal-overlay .solo-comandos').forEach(e => { e.hidden = interactiva; });
+  _avisoTerminal('');
   // Restaurar el prompt según el cwd conocido del alumno
-  const promptEl = document.getElementById('terminal-prompt');
-  if (promptEl) {
-    if (typeof target === 'string' && _termCwd[target]) {
-      _actualizarPrompt(_termCwd[target]);
-    } else {
-      promptEl.textContent = '$';
-    }
-  }
+  if (typeof target === 'string' && _termCwd[target]) _actualizarPrompt(_termCwd[target]);
+  else document.getElementById('terminal-prompt').textContent = '$';
   let paraText;
   if (target === null) {
     paraText = 'Todos los alumnos';
@@ -5279,7 +5348,95 @@ function abrirTerminal(target = null) {
   }
   document.getElementById('terminal-para').textContent = paraText;
   document.getElementById('terminal-overlay').classList.add('show');
-  setTimeout(() => document.getElementById('terminal-cmd').focus(), 60);
+  if (interactiva) _abrirConsola(target);
+  else setTimeout(() => document.getElementById('terminal-cmd').focus(), 60);
+}
+
+function _avisoTerminal(texto) {
+  const el = document.getElementById('terminal-aviso');
+  el.textContent = texto; el.hidden = !texto;
+}
+
+function _abrirConsola(sid) {
+  const caja = document.getElementById('terminal-xterm');
+  const css = getComputedStyle(document.documentElement), color = v => css.getPropertyValue(v).trim();
+  const claro = document.documentElement.dataset.theme === 'light';
+  const xterm = new Terminal({
+    fontFamily: color('--font-mono'), fontSize: 14, scrollback: 10000, cursorBlink: true,
+    // Los colores de los programas se eligen para fondo oscuro.
+    minimumContrastRatio: claro ? 4.5 : 1,
+    theme: { background: color('--code-bg'), foreground: color('--code-text'), cursor: color('--prompt'),
+             cursorAccent: color('--code-bg'), selectionBackground: color('--accent-ring') },
+  });
+  const ajuste = new FitAddon.FitAddon();
+  xterm.loadAddon(ajuste);
+  xterm.open(caja);
+  ajuste.fit();
+  const c = _consola = { t: null, xterm, cola: '', tam: null, antes: [], enviando: false, cerrada: false };
+  // Una petición cada vez, con acuse: el servidor atiende cada evento en un hilo
+  // y las teclas mandadas de golpe podrían desordenarse.
+  const enviar = () => {
+    if (!c.t || c.enviando || c.cerrada) return;
+    let orden;
+    if (c.cola) { orden = { op: 'escribir', d: c.cola.slice(0, 50000) }; c.cola = c.cola.slice(50000); }
+    else if (c.tam) { orden = { op: 'tam', ...c.tam }; c.tam = null; }
+    else return;
+    c.enviando = true;
+    socket.timeout(10000).emit('consola_orden', { t: c.t, ...orden }, () => { c.enviando = false; enviar(); });
+  };
+  xterm.onData(d => { c.cola += d; enviar(); });
+  xterm.onResize(({ cols, rows }) => { c.tam = { cols, filas: rows }; enviar(); });
+  xterm.attachCustomKeyEventHandler(e => {
+    const k = e.key.toLowerCase();
+    if (!e.ctrlKey || e.altKey || e.metaKey) return true;
+    // Ctrl+C copia si hay texto seleccionado; si no, interrumpe. Ctrl+V pega.
+    if (k === 'c' && (e.shiftKey || xterm.hasSelection())) {
+      if (e.type === 'keydown') { navigator.clipboard?.writeText(xterm.getSelection()); xterm.clearSelection(); }
+      e.preventDefault();
+      return false;
+    }
+    return k !== 'v';
+  });
+  c.observador = new ResizeObserver(() => { if (caja.offsetWidth) ajuste.fit(); });
+  c.observador.observe(caja);
+  xterm.focus();
+  socket.timeout(10000).emit('consola_abrir', { sid, como: _termComo, cols: xterm.cols, filas: xterm.rows }, (error, r) => {
+    r = error || !r ? { error: 'El servidor no responde.' } : r;
+    if (_consola !== c) {               // se cerró mientras se abría
+      if (r.t) socket.emit('consola_orden', { t: r.t, op: 'cerrar' });
+      return;
+    }
+    if (r.error) { c.cerrada = true; _avisoTerminal(r.error); return; }
+    _avisoTerminal(r.aviso);
+    c.t = r.t;
+    c.antes.filter(d => d.t === c.t).forEach(d => xterm.write(new Uint8Array(d.d)));
+    enviar();
+  });
+}
+
+socket.on('consola_salida', d => {
+  if (!_consola) return;
+  if (_consola.t === null) _consola.antes.push(d);      // llegó antes que el acuse
+  else if (_consola.t === d.t) _consola.xterm.write(new Uint8Array(d.d));
+});
+socket.on('consola_fin', d => {
+  if (!_consola || (_consola.t !== null && _consola.t !== d.t)) return;
+  _consola.cerrada = true;
+  _avisoTerminal(d.error || 'La sesión ha terminado. Cierra la ventana o cambia de permisos para abrir otra.');
+});
+socket.on('disconnect', () => {
+  if (_consola && !_consola.cerrada) { _consola.cerrada = true; _avisoTerminal('Se ha perdido la conexión con el servidor.'); }
+});
+
+function _cerrarConsola() {
+  const c = _consola;
+  if (!c) return;
+  _consola = null;
+  if (c.t && !c.cerrada) socket.emit('consola_orden', { t: c.t, op: 'cerrar' });
+  c.observador.disconnect();
+  // xterm deja cálculos pendientes con setTimeout: destruirlo ya daría un error.
+  c.xterm.element.remove();
+  setTimeout(() => c.xterm.dispose(), 300);
 }
 
 function abrirTerminalSeleccion() {
@@ -5288,7 +5445,12 @@ function abrirTerminalSeleccion() {
 }
 
 function cerrarTerminal() {
+  _cerrarConsola();
   document.getElementById('terminal-overlay').classList.remove('show');
+}
+
+function pararComandos() {
+  Object.keys(_comandosVivos).forEach(cmd_id => socket.emit('cancel_command', { cmd_id }));
 }
 
 function limpiarTerminal() {
@@ -5331,13 +5493,36 @@ function ejecutarComando() {
   });
   wrap.scrollTop = wrap.scrollHeight;
   lucide.createIcons();
-  socket.emit('run_command', { sids, command: cmd, cmd_id: cmdId });
+  _comandosVivos[cmdId] = new Set(sids);
+  _pintarParar();
+  socket.emit('run_command', { sids, command: cmd, cmd_id: cmdId, como: _termComo });
   document.getElementById('terminal-cmd').value = '';
   document.getElementById('terminal-cmd').focus();
   toast(`⌨ Comando enviado a ${sids.length} equipo(s)`, 'connect');
 }
 
+function _pintarParar() {
+  document.getElementById('terminal-parar').hidden = !Object.keys(_comandosVivos).length;
+}
+
+// Salida de un comando largo mientras sigue en marcha.
+socket.on('command_progress', ({ cmd_id, sid, stdout, stderr }) => {
+  const outEl = document.getElementById(`term-out-${cmd_id}-${sid}`);
+  if (!outEl) return;
+  const wrap = document.getElementById('terminal-output-wrap');
+  const abajo = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 40;
+  outEl.textContent = stdout;
+  document.getElementById(`term-err-${cmd_id}-${sid}`).textContent = stderr;
+  if (abajo) wrap.scrollTop = wrap.scrollHeight;
+});
+
 socket.on('command_result', (data) => {
+  const vivos = _comandosVivos[data.cmd_id];
+  if (vivos) {
+    vivos.delete(data.sid);
+    if (!vivos.size) delete _comandosVivos[data.cmd_id];
+    _pintarParar();
+  }
   const { cmd_id, sid, stdout, stderr, returncode, cwd } = data;
   const outEl   = document.getElementById(`term-out-${cmd_id}-${sid}`);
   const errEl   = document.getElementById(`term-err-${cmd_id}-${sid}`);
@@ -5525,19 +5710,26 @@ function _actualizarPrompt(cwd) {
     <div id="terminal-para-row">
       <span class="compose-label">Para:</span>
       <span id="terminal-para">Todos los alumnos</span>
+      <div class="seg" id="terminal-como" role="group" aria-label="Permisos">
+        <button type="button" data-como="admin" onclick="elegirPermisos('admin')" title="root en Linux, SYSTEM en Windows">Administrador</button>
+        <button type="button" data-como="usuario" onclick="elegirPermisos('usuario')" title="Con la cuenta y el escritorio del alumno: para abrirle programas">Alumno</button>
+      </div>
     </div>
-    <div id="terminal-input-row">
+    <div id="terminal-aviso" role="status" hidden></div>
+    <div id="terminal-xterm" hidden></div>
+    <div id="terminal-input-row" class="solo-comandos">
       <span id="terminal-prompt">$</span>
       <input id="terminal-cmd" type="text" spellcheck="false"
              placeholder="sudo apt install -y paquete  →  Enter para ejecutar"
              onkeydown="if(event.key==='Enter')ejecutarComando()" />
     </div>
-    <div id="terminal-output-wrap">
+    <div id="terminal-output-wrap" class="solo-comandos">
       <div class="term-empty" id="terminal-empty">Ejecuta un comando para ver la salida aquí.</div>
     </div>
-    <div id="terminal-footer">
+    <div id="terminal-footer" class="solo-comandos">
       <button class="term-clear-btn d-flex align-items-center gap-2" onclick="limpiarTerminal()"><i data-lucide="trash-2" size="12"></i> Limpiar salida</button>
       <div class="term-actions">
+        <button class="term-cancel-btn" id="terminal-parar" onclick="pararComandos()" hidden>Parar</button>
         <button class="term-cancel-btn" onclick="cerrarTerminal()">Cerrar</button>
         <button class="term-exec-btn d-flex align-items-center gap-2" onclick="ejecutarComando()"><i data-lucide="play" size="12"></i> Ejecutar</button>
       </div>
@@ -5571,10 +5763,60 @@ function _actualizarPrompt(cwd) {
       <span class="settings-head-icon"><i data-lucide="settings" size="18"></i></span>
       <div>
         <h3>Configuración</h3>
-        <div class="settings-subtitle">Ajusta cómo se ven los equipos del aula. Pulsa «Aplicar» para enviarlo a todos.</div>
+        <div class="settings-subtitle">El tema y el tamaño cambian al momento; el resto, al pulsar «Aplicar».</div>
       </div>
     </div>
 
+    <div class="settings-tabs" role="tablist" aria-label="Apartados">
+      <button type="button" role="tab" id="cfg-tab-general" aria-controls="cfg-panel-general" onclick="elegirPestana('general')"><i data-lucide="sliders-horizontal"></i> General</button>
+      <button type="button" role="tab" id="cfg-tab-imagen" aria-controls="cfg-panel-imagen" onclick="elegirPestana('imagen')"><i data-lucide="monitor-play"></i> Imagen y red</button>
+      <button type="button" role="tab" id="cfg-tab-alumnos" aria-controls="cfg-panel-alumnos" onclick="elegirPestana('alumnos')"><i data-lucide="users"></i> Alumnos</button>
+      <button type="button" role="tab" id="cfg-tab-movil" aria-controls="cfg-panel-movil" onclick="elegirPestana('movil')"><i data-lucide="smartphone"></i> Móvil</button>
+    </div>
+
+    <div class="settings-panel" role="tabpanel" id="cfg-panel-general" aria-labelledby="cfg-tab-general" hidden>
+    <div class="settings-grid">
+    <div class="settings-section">
+      <h4><i data-lucide="sun-moon"></i> Apariencia del panel</h4>
+      <p class="settings-hint">Solo cambia este panel, no los equipos de los alumnos. Se aplica y se guarda al momento, y se recupera al volver a abrir VIGIA.</p>
+      <div class="settings-section-body">
+        <div class="settings-row">
+          <label for="cfg-card-size">Tamaño de las pantallas <small>también arriba, junto al buscador</small></label>
+          <div class="val-group">
+            <input type="range" id="cfg-card-size" class="card-size" min="160" max="720" step="10"
+                   oninput="aplicarTamano(+this.value)" onchange="elegirTamano(+this.value)" />
+            <span class="val-display" id="cfg-card-size-val">280 px</span>
+          </div>
+        </div>
+        <div class="settings-row">
+          <label>Tema <small>también en la barra lateral</small></label>
+          <div class="theme-switch" role="group" aria-label="Tema del panel">
+            <button type="button" data-theme-choice="dark" onclick="elegirTema('dark')"><i data-lucide="moon"></i> Oscuro</button>
+            <button type="button" data-theme-choice="light" onclick="elegirTema('light')"><i data-lucide="sun"></i> Claro</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-section">
+      <h4><i data-lucide="cast" size="14"></i> Pantalla compartida en los alumnos</h4>
+      <div class="settings-section-body">
+        <label class="switch-row" for="cfg-teacher-on-top">
+          <span class="switch-text">
+            <span class="switch-title">Fijar la ventana del profesor encima</span>
+            <span class="switch-desc">Activado, la pantalla compartida queda siempre por delante. Desactivado, los alumnos pueden trabajar en sus ventanas mientras la ven.</span>
+          </span>
+          <span class="switch">
+            <input type="checkbox" id="cfg-teacher-on-top" role="switch" />
+            <span class="slider"></span>
+          </span>
+        </label>
+      </div>
+    </div>
+    </div>
+    </div>
+
+    <div class="settings-panel" role="tabpanel" id="cfg-panel-imagen" aria-labelledby="cfg-tab-imagen" hidden>
     <div class="settings-presets">
       <button class="preset-btn" id="preset-light" onclick="_applyPreset('light')">
         <span class="preset-icon"><i data-lucide="feather" size="16"></i></span>
@@ -5663,32 +5905,14 @@ function _actualizarPrompt(cwd) {
         </div>
       </div>
     </div>
-
-    <div class="settings-section">
-      <h4><i data-lucide="cast" size="14"></i> Pantalla compartida en los alumnos</h4>
-      <div class="settings-section-body">
-        <label class="switch-row" for="cfg-teacher-on-top">
-          <span class="switch-text">
-            <span class="switch-title">Fijar la ventana del profesor encima</span>
-            <span class="switch-desc">Activado, la pantalla compartida queda siempre por delante. Desactivado, los alumnos pueden trabajar en sus ventanas mientras la ven.</span>
-          </span>
-          <span class="switch">
-            <input type="checkbox" id="cfg-teacher-on-top" role="switch" />
-            <span class="slider"></span>
-          </span>
-        </label>
-      </div>
+    </div>
     </div>
 
+    <div class="settings-panel" role="tabpanel" id="cfg-panel-alumnos" aria-labelledby="cfg-tab-alumnos" hidden>
+    <div class="settings-grid">
     <div class="settings-section settings-students">
-      <h4><i data-lucide="users" size="14"></i> Alumnos</h4>
-      <p class="settings-hint">Arrastra las tarjetas del panel para colocarlas como en el aula. El orden se guarda y se recupera al volver a abrir VIGIA.</p>
+      <h4><i data-lucide="users" size="14"></i> Grupos y nombres</h4>
       <div class="settings-section-body">
-        <button type="button" class="settings-btn" onclick="ordenarAlumnosPorNombre()">
-          <i data-lucide="arrow-down-a-z" size="14"></i> Ordenar por nombre
-        </button>
-      </div>
-      <div class="settings-divider"></div>
       <div class="settings-row">
         <label for="cfg-group">Grupo <small>cada grupo guarda sus propios nombres. Al abrir VIGIA se carga el último usado.</small></label>
         <select id="cfg-group" class="group-select" onchange="elegirGrupo(this.value, true)"></select>
@@ -5709,8 +5933,23 @@ function _actualizarPrompt(cwd) {
         <label>Nombres <small id="cfg-names-group">déjalo vacío para usar el del equipo. También puedes pulsar ✎ en cada tarjeta.</small></label>
       </div>
       <div id="cfg-names-list"></div>
+      </div>
     </div>
 
+    <div class="settings-section">
+      <h4><i data-lucide="grip" size="14"></i> Orden de las tarjetas</h4>
+      <p class="settings-hint">Arrastra las tarjetas del panel para colocarlas como en el aula. El orden se guarda y se recupera al volver a abrir VIGIA.</p>
+      <div class="settings-section-body">
+        <button type="button" class="settings-btn" onclick="ordenarAlumnosPorNombre()">
+          <i data-lucide="arrow-down-a-z" size="14"></i> Ordenar por nombre
+        </button>
+      </div>
+    </div>
+    </div>
+    </div>
+
+    <div class="settings-panel" role="tabpanel" id="cfg-panel-movil" aria-labelledby="cfg-tab-movil" hidden>
+    <div class="settings-grid una">
     <div class="settings-section settings-movil">
       <h4><i data-lucide="smartphone"></i> Control desde el móvil</h4>
       <p class="settings-hint">Ve las pantallas, chatea y controla el aula desde el teléfono.</p>
@@ -5750,19 +5989,6 @@ function _actualizarPrompt(cwd) {
       </div>
       <p class="settings-hint" id="movil-remoto" hidden>Los móviles se vinculan desde el equipo del profesor.</p>
     </div>
-
-    <div class="settings-section">
-      <h4><i data-lucide="sun-moon"></i> Apariencia del panel</h4>
-      <p class="settings-hint">Solo cambia este panel, no los equipos de los alumnos. Se aplica y se guarda al momento, y se recupera al volver a abrir VIGIA.</p>
-      <div class="settings-section-body">
-        <div class="settings-row">
-          <label>Tema <small>también en la barra lateral</small></label>
-          <div class="theme-switch" role="group" aria-label="Tema del panel">
-            <button type="button" data-theme-choice="dark" onclick="elegirTema('dark')"><i data-lucide="moon"></i> Oscuro</button>
-            <button type="button" data-theme-choice="light" onclick="elegirTema('light')"><i data-lucide="sun"></i> Claro</button>
-          </div>
-        </div>
-      </div>
     </div>
     </div>
 

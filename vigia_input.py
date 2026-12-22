@@ -32,8 +32,9 @@ El teclado («k») evita lanzar un proceso `ydotool` por pulsación: cada tecla
 costaba ~20-30 ms de fork+exec, y escribir con el control remoto se notaba
 pegajoso. Un demonio antiguo no responde a «hello» y el cliente sigue usando
 ydotool automáticamente.
-El grab se libera AUTOMÁTICAMENTE si la conexión que lo pidió se cierra
-(seguridad: si el cliente del profesor muere, el alumno no queda bloqueado).
+El grab dura mientras lo pida ALGUNA conexión: cada una solo retira el suyo (al
+pedirlo o al cerrarse). Con vigia_agente.py el bloqueo lo sostiene root, y ni
+matar client.py ni hablar con el socket lo quita.
 """
 
 import json
@@ -41,6 +42,7 @@ import os
 import socket
 import sys
 import threading
+import time
 
 SOCK_PATH = '/run/vigia-input.sock'
 ABS_MAX = 32767
@@ -148,74 +150,102 @@ def _build_uinput():
 
 
 class _Grabber:
-    """Agarra (EVIOCGRAB) los dispositivos de entrada físicos del alumno."""
+    """Agarra (EVIOCGRAB) los dispositivos de entrada físicos del alumno.
+
+    Cada conexión solo puede retirar SU petición: mientras quede alguna, el
+    equipo sigue bloqueado. Así un programa del alumno no desbloquea mandando
+    {"t":"grab","on":false}, ni matando client.py si vigia_agente.py (root)
+    también lo ha pedido.
+    """
+    PERIODO = 0.3
 
     def __init__(self):
-        self._grabbed = []   # InputDevice agarrados
+        self._agarrados = {}    # ruta → (InputDevice, inodo)
+        self._ignorados = {}    # ruta → inodo de lo que no es teclado ni ratón
+        self._duenos = set()
         self._lock = threading.Lock()
 
     def _is_physical_input(self, dev):
         from evdev import ecodes as e
         if dev.name == _DEV_NAME:
             return False     # nunca agarrar nuestro propio dispositivo virtual
-        try:
-            caps = dev.capabilities()
-        except OSError:
-            return False
-        keys = set(caps.get(e.EV_KEY, []))
-        # Teclado real: tiene teclas de escritura (no solo botones de encendido).
-        is_keyboard = bool(keys & {e.KEY_A, e.KEY_SPACE, e.KEY_ENTER, e.KEY_ESC})
-        # Ratón: botón izquierdo, o ejes relativos (REL_X/Y).
+        caps = dev.capabilities()
         rel = set(caps.get(e.EV_REL, []))
-        is_mouse = (e.BTN_LEFT in keys) or (e.REL_X in rel) or (e.REL_Y in rel)
-        # Touchpad / pantalla táctil.
-        is_touch = (e.BTN_TOUCH in keys) or (e.BTN_TOOL_FINGER in keys)
-        return is_keyboard or is_mouse or is_touch
+        # Cualquier cosa con teclas (también las multimedia y el botón de
+        # apagado, que abriría el menú de salir), ratones y paneles táctiles.
+        return bool(caps.get(e.EV_KEY)) or e.REL_X in rel or e.REL_Y in rel
 
-    def grab(self):
-        from evdev import InputDevice, list_devices
+    def pedir(self, dueno, on):
         with self._lock:
-            if self._grabbed:
+            if not on:
+                self._duenos.discard(dueno)
+                if not self._duenos:
+                    self._soltar()
                 return
-            grabbed_names, failed = [], []
-            for path in list_devices():
-                try:
-                    dev = InputDevice(path)
-                except OSError:
-                    continue
-                if not self._is_physical_input(dev):
-                    dev.close()
-                    continue
-                try:
-                    dev.grab()
-                    self._grabbed.append(dev)
-                    grabbed_names.append('%s (%s)' % (dev.name, path))
-                except OSError as ex:
-                    failed.append('%s (%s): %s' % (dev.name, path, ex))
-                    dev.close()
-            sys.stderr.write('vigia_input: BLOQUEO — %d dispositivos agarrados: %s\n'
-                             % (len(self._grabbed), '; '.join(grabbed_names) or 'NINGUNO'))
-            if failed:
-                sys.stderr.write('vigia_input: no se pudieron agarrar: %s\n'
-                                 % '; '.join(failed))
-            sys.stderr.flush()
+            primero = not self._duenos
+            self._duenos.add(dueno)
+            self._revisar()
+            if primero:
+                self._avisar('BLOQUEO — %d dispositivos agarrados: %s' % (
+                    len(self._agarrados),
+                    '; '.join(d.name for d, _ in self._agarrados.values()) or 'NINGUNO'))
+                threading.Thread(target=self._vigilar, daemon=True).start()
 
-    def ungrab(self):
-        with self._lock:
-            n = len(self._grabbed)
-            for dev in self._grabbed:
-                try:
-                    dev.ungrab()
-                except OSError:
-                    pass
-                try:
-                    dev.close()
-                except OSError:
-                    pass
-            self._grabbed = []
-            if n:
-                sys.stderr.write('vigia_input: DESBLOQUEO — %d dispositivos liberados\n' % n)
-                sys.stderr.flush()
+    def _vigilar(self):
+        """Un teclado o ratón enchufado DESPUÉS del bloqueo también se agarra."""
+        while True:
+            time.sleep(self.PERIODO)
+            with self._lock:
+                if not self._duenos:
+                    return
+                self._revisar()
+
+    def _revisar(self):
+        from evdev import InputDevice, list_devices
+        rutas = list_devices()
+        for ruta in [r for r in self._agarrados if r not in rutas]:
+            self._cerrar(self._agarrados.pop(ruta)[0])
+        for ruta in rutas:
+            try:
+                inodo = os.stat(ruta).st_ino        # cambia al reconectarlo
+                if self._ignorados.get(ruta) == inodo:
+                    continue
+                if ruta in self._agarrados:
+                    if self._agarrados[ruta][1] == inodo:
+                        continue
+                    self._cerrar(self._agarrados.pop(ruta)[0])
+                dev = InputDevice(ruta)
+            except OSError:
+                continue
+            try:
+                if self._is_physical_input(dev):
+                    dev.grab()                      # ocupado: se reintenta luego
+                    self._agarrados[ruta] = (dev, inodo)
+                    continue
+                self._ignorados[ruta] = inodo
+            except OSError:
+                pass
+            self._cerrar(dev)
+
+    @staticmethod
+    def _cerrar(dev):
+        try:
+            dev.close()         # cerrar el descriptor también lo suelta
+        except OSError:
+            pass
+
+    def _soltar(self):
+        n = len(self._agarrados)
+        for dev, _inodo in self._agarrados.values():
+            self._cerrar(dev)
+        self._agarrados = {}
+        if n:
+            self._avisar('DESBLOQUEO — %d dispositivos liberados' % n)
+
+    @staticmethod
+    def _avisar(texto):
+        sys.stderr.write('vigia_input: %s\n' % texto)
+        sys.stderr.flush()
 
 
 def _run_daemon():
@@ -273,7 +303,6 @@ def _run_daemon():
                      % (SOCK_PATH, _DEV_NAME))
 
     def serve(conn):
-        holds_grab = False
         buf = b''
         try:
             conn.settimeout(None)
@@ -299,12 +328,7 @@ def _run_daemon():
                             break
                     elif obj.get('t') == 'grab':
                         try:
-                            if obj.get('on'):
-                                grabber.grab()
-                                holds_grab = True
-                            else:
-                                grabber.ungrab()
-                                holds_grab = False
+                            grabber.pedir(conn, bool(obj.get('on')))
                         except Exception as ex:
                             sys.stderr.write('vigia_input: error en grab: %s\n' % ex)
                             sys.stderr.flush()
@@ -314,9 +338,8 @@ def _run_daemon():
                         except Exception:
                             pass
         finally:
-            # Seguridad: si quien bloqueó se desconecta, liberar el input.
-            if holds_grab:
-                grabber.ungrab()
+            # Quien se desconecta deja de pedir el bloqueo.
+            grabber.pedir(conn, False)
             try:
                 conn.close()
             except OSError:

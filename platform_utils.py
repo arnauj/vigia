@@ -11,7 +11,13 @@ import shutil
 import pathlib
 import ctypes
 import ctypes.util
+import hashlib
+import shlex
+import socket
 import tempfile
+import threading
+import time
+import uuid
 
 # ── Constantes de plataforma ─────────────────────────────────────────────────
 IS_WINDOWS = sys.platform == 'win32'
@@ -194,7 +200,9 @@ def shutdown_system():
             subprocess.run(['shutdown', '/s', '/t', '0'], check=False, timeout=5,
                            creationflags=subprocess.CREATE_NO_WINDOW)
         else:
-            subprocess.run(['sudo', 'shutdown', '-h', 'now'], check=False, timeout=5)
+            # logind deja apagar al usuario de la sesión local, sin contraseña.
+            if subprocess.run(['systemctl', 'poweroff', '-i'], check=False, timeout=5).returncode:
+                subprocess.run(['sudo', '-n', 'shutdown', '-h', 'now'], check=False, timeout=5)
     except Exception:
         os._exit(0)
 
@@ -208,9 +216,23 @@ def get_username(default='alumno'):
 
 
 # ── Ejecución de comandos shell ──────────────────────────────────────────────
-def run_shell(cmd, cwd, env=None, timeout=60):
+def kill_tree(proc):
+    """Termina un proceso de run_shell y todo lo que haya lanzado."""
+    try:
+        if IS_WINDOWS:
+            subprocess.run(['taskkill', '/F', '/T', '/PID', str(proc.pid)], capture_output=True,
+                           creationflags=subprocess.CREATE_NO_WINDOW, check=False)
+        else:
+            os.killpg(proc.pid, 9)
+    except OSError:
+        pass
+
+
+def run_shell(cmd, cwd, env=None, timeout=60, on_start=None, on_output=None):
     """Ejecuta un comando en el shell del OS y devuelve (stdout, stderr, returncode, new_cwd).
     Envuelve el comando para capturar el directorio de trabajo resultante.
+    timeout=None: sin límite. on_start(proceso) permite pararlo con kill_tree;
+    on_output(stdout, stderr) recibe lo acumulado mientras sigue en marcha.
     """
     marker = '__VIGIA_PWD_7f3a9b2c__'
 
@@ -219,36 +241,100 @@ def run_shell(cmd, cwd, env=None, timeout=60):
 
     if IS_WINDOWS:
         env.setdefault('TERM', 'dumb')
-        wrapped = f'cd /d {cwd} 2>nul & {cmd} & echo {marker}:%CD%'
+        # «call» y ^ retrasan la expansión: si no, %CD% y %ERRORLEVEL% valdrían
+        # lo de ANTES del comando (cmd expande la línea entera al leerla). El código
+        # se guarda lo primero: «call» lo pone a cero.
+        args = (f'cmd.exe /d /s /c "cd /d "{cwd}" 2>nul & {cmd}& call set __VIGIA_RC=%^ERRORLEVEL%'
+                f'& call echo {marker}:%^CD%& call exit %^__VIGIA_RC%"')
+        _kw = {'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', 0), 'encoding': 'oem'}
+        if sys.platform != 'win32':
+            _kw['encoding'] = 'utf-8'
     else:
         env.setdefault('DEBIAN_FRONTEND', 'noninteractive')
         env.setdefault('TERM', 'xterm')
-        wrapped = f'cd {cwd!r} 2>/dev/null; {cmd}; echo "{marker}:$(pwd)"'
+        shell = '/bin/bash' if os.path.exists('/bin/bash') else '/bin/sh'
+        args = [shell, '-c', f'cd {shlex.quote(cwd)} 2>/dev/null\n{cmd}\n__vigia_rc=$?\n'
+                             f'echo; echo "{marker}:$(pwd)"; exit $__vigia_rc']
+        _kw = {'start_new_session': True, 'encoding': 'utf-8'}
+
+    partes = {'out': [], 'err': []}
+
+    def limpio():
+        out = ''.join(partes['out'])
+        out, _, cola = out.partition(f'{marker}:')
+        return out.rstrip('\r\n'), ''.join(partes['err']), cola.splitlines()[0].strip() if cola else ''
 
     try:
-        _kw = {'creationflags': subprocess.CREATE_NO_WINDOW} if IS_WINDOWS else {}
-        result = subprocess.run(
-            wrapped, shell=True,
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, timeout=timeout, env=env, **_kw
-        )
-        stdout = result.stdout
-        new_cwd = cwd
-        lines = stdout.split('\n')
-        clean_lines = []
-        for line in lines:
-            if line.startswith(f'{marker}:'):
-                candidate = line[len(f'{marker}:'):]
-                if os.path.isdir(candidate):
-                    new_cwd = candidate
-            else:
-                clean_lines.append(line)
-        clean_stdout = '\n'.join(clean_lines).rstrip('\n')
-        return clean_stdout, result.stderr, result.returncode, new_cwd
-    except subprocess.TimeoutExpired:
-        return '', f'Timeout ({timeout}s): el comando tardó demasiado.', -1, cwd
-    except Exception as e:
+        proc = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, errors='replace', env=env, **_kw)
+    except (OSError, ValueError, LookupError) as e:
         return '', str(e), -1, cwd
+
+    def leer(flujo, clave):
+        try:
+            for linea in flujo:
+                partes[clave].append(linea)
+        except (OSError, ValueError):
+            pass
+    lectores = [threading.Thread(target=leer, args=par, daemon=True)
+                for par in ((proc.stdout, 'out'), (proc.stderr, 'err'))]
+    for hilo in lectores:
+        hilo.start()
+    if on_start:
+        on_start(proc)
+    fin = None if timeout is None else time.monotonic() + timeout
+    enviado = 0
+    while True:
+        try:
+            proc.wait(0.4)
+            break
+        except subprocess.TimeoutExpired:
+            pass
+        if fin is not None and time.monotonic() > fin:
+            kill_tree(proc)
+            return '', f'Timeout ({timeout}s): el comando tardó demasiado.', -1, cwd
+        total = len(partes['out']) + len(partes['err'])
+        if on_output and total != enviado:
+            enviado = total
+            on_output(*limpio()[:2])
+    # Un programa dejado en segundo plano («firefox &») hereda la salida y no la
+    # cierra: no esperarlo para dar el comando por terminado.
+    for hilo in lectores:
+        hilo.join(1)
+    out, err, nuevo = limpio()
+    return out, err, proc.returncode, nuevo if nuevo and os.path.isdir(nuevo) else cwd
+
+
+# ── Identidad del equipo ─────────────────────────────────────────────────────
+def machine_key():
+    """Identificador estable del equipo, igual para cualquier usuario.
+
+    Relaciona client.py con vigia_agente.py y recuerda qué equipos están
+    bloqueados. Incluye la MAC: en un aula clonada, machine-id y el nombre del
+    equipo pueden repetirse."""
+    partes = [socket.gethostname()]
+    if IS_WINDOWS:
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SOFTWARE\Microsoft\Cryptography', 0,
+                                winreg.KEY_READ | winreg.KEY_WOW64_64KEY) as k:
+                partes.append(winreg.QueryValueEx(k, 'MachineGuid')[0])
+        except (OSError, ImportError):
+            pass
+        partes.append(f'{uuid.getnode():x}')
+    else:
+        try:
+            partes.append(pathlib.Path('/etc/machine-id').read_text().strip())
+        except OSError:
+            pass
+        for iface in sorted(pathlib.Path('/sys/class/net').glob('*')):
+            if (iface / 'device').exists():     # solo tarjetas físicas
+                try:
+                    partes.append((iface / 'address').read_text().strip())
+                    break
+                except OSError:
+                    continue
+    return hashlib.sha256('|'.join(partes).encode()).hexdigest()[:24]
 
 
 # ── Click-through de ventana ─────────────────────────────────────────────────

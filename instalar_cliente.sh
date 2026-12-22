@@ -65,7 +65,6 @@ if [ "${XDG_SESSION_TYPE:-}" = "wayland" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; the
   # SISTEMA propia con ydotoold como root y socket accesible (igual que el .deb).
   sudo modprobe uinput 2>/dev/null || true
   echo uinput | sudo tee /etc/modules-load.d/vigia-uinput.conf >/dev/null 2>&1 || true
-  sudo usermod -aG input "$USER" 2>/dev/null || true
   _YDOTOOLD="$(command -v ydotoold)"
   if [ -n "$_YDOTOOLD" ]; then
     sudo tee /etc/systemd/system/vigia-ydotoold.service >/dev/null <<UNIT
@@ -190,20 +189,37 @@ chmod +x "$AUTOSTART_DIR/vigia-alumno.desktop" 2>/dev/null || true
 echo "[✓] Autostart configurado en $AUTOSTART_DIR/vigia-alumno.desktop"
 echo "    El cliente arrancará automáticamente al iniciar sesión."
 
-# ── Sudo sin contraseña (necesario para exec_command remoto y apt) ────
-# El terminal remoto de VIGIA ejecuta comandos como el alumno sin TTY;
-# sudo necesita NOPASSWD para no pedir contraseña en ese contexto.
-REAL_USER="$(logname 2>/dev/null || echo "$USER")"
-if [ -n "$REAL_USER" ] && [ "$REAL_USER" != "root" ]; then
-  SUDOERS_FILE="/etc/sudoers.d/vigia-${REAL_USER}"
-  echo "${REAL_USER} ALL=(ALL) NOPASSWD: ALL" | sudo tee "$SUDOERS_FILE" > /dev/null
-  sudo chmod 0440 "$SUDOERS_FILE"
-  if sudo visudo -c -f "$SUDOERS_FILE" 2>/dev/null; then
-    echo "[✓] Sudo sin contraseña configurado para $REAL_USER."
-  else
-    sudo rm -f "$SUDOERS_FILE"
-    echo "[!] Advertencia: no se pudo validar el fichero sudoers; skipping."
-  fi
+# ── Servicio de administrador (bloqueo y consola del profesor) ────────
+# Copia propiedad de root: si se ejecutara desde esta carpeta, el alumno podría
+# cambiar el programa. Sustituye al antiguo «sudo sin contraseña».
+echo "[*] Instalando el servicio de administrador (vigia-agente)..."
+sudo apt-get install -y python3-cryptography -qq 2>/dev/null || true
+sudo install -d /usr/local/lib/vigia /etc/vigia
+sudo install -m 644 "$SCRIPT_DIR"/{vigia_agente,vigia_firma,vigia_terminal,vigia_input,platform_utils}.py /usr/local/lib/vigia/
+echo "$IP_SERVIDOR" | sudo tee /etc/vigia/client.conf >/dev/null
+sudo rm -f /etc/vigia/servidor.pub
+sudo tee /etc/systemd/system/vigia-agente.service >/dev/null <<UNIT
+[Unit]
+Description=Servicio de administrador de VIGIA (bloqueo y consola del profesor)
+After=network.target vigia-input.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/vigia/vigia_agente.py
+Restart=always
+RestartSec=2
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+sudo systemctl daemon-reload 2>/dev/null || true
+if sudo systemctl enable vigia-agente.service 2>/dev/null && sudo systemctl restart vigia-agente.service 2>/dev/null; then
+  echo "[✓] Servicio vigia-agente habilitado."
+  [ -d /opt/vigia-server ] || sudo rm -f /etc/sudoers.d/vigia-*
+else
+  echo "[!] No se pudo habilitar vigia-agente: sin consola de administrador."
 fi
 
 # Arrancar el cliente ya ahora (sin esperar al próximo reinicio)
