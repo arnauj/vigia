@@ -298,7 +298,7 @@ movil.py + templates/movil.html + static/movil.{js,css} + docs/ ─────
   .github/workflows/pages.yml): SOLO lee el QR y NAVEGA a esa dirección. Pages
   es HTTPS y no puede abrir conexiones a http://192.168.x.x (contenido mixto),
   así que la interfaz del móvil la sirve el propio server.py en /movil. El
-  lector solo acepta IP privadas (direccionDeQr/direccionAMano).
+  lector solo acepta IP privadas y https://….trycloudflare.com (esTunel).
   ACCESO (_acceso_peticion en server.py): 'local' (el equipo del profesor:
   loopback o una de sus IP, movil.es_local), 'movil' (cookie vigia_movil de un
   dispositivo vinculado) o None. TODO evento de profesor lleva @solo_profesor
@@ -321,6 +321,25 @@ movil.py + templates/movil.html + static/movil.{js,css} + docs/ ─────
   El teclado táctil no da keydown fiables: se compara el texto del campo.
   Capas: #chat 20, #vivo 40, #hojas 50, #avisos 60 (las hojas del portapapeles
   y del texto de la pizarra se abren SOBRE la vista en directo).
+
+tunel.py ───────────────────────────────────────────────────────────
+  ACCESO DESDE OTRA RED (el móvil NO tiene por qué estar en la del aula).
+  Configuración → «Acceso desde cualquier red» → movil_tunel {activo} → Tunel
+  descarga cloudflared (versión y SHA-256 fijados en el archivo) en
+  ~/.config/vigia/tunel, lo lanza con --config propio (el de ~/.cloudflared
+  impide los túneles rápidos) y saca la URL https://….trycloudflare.com de su
+  salida. Desactivado siempre al arrancar; muere con el servidor (PDEATHSIG).
+  PELIGRO: cloudflared entrega las peticiones desde 127.0.0.1. No decidir NUNCA
+  permisos con request.remote_addr: usar _acceso_peticion()/_accesos.
+  movil.por_tunel() las reconoce (cabeceras Cf-*, Host) y es_local() las niega.
+  _filtrar_tunel (before_request) solo deja a un desconocido la página de
+  vincular; on_connect rechaza su socket (tampoco entran alumnos).
+  Los vinculados por el túnel son «temporal»: la cookie es de esa dirección, se
+  revocan al cerrarlo y no se cargan al reiniciar.
+  Desde fuera: sala 'miniaturas_fuera' (360 px, cada 6 s) y vista en directo
+  por JPEG con acuse (FUERA en movil.js: el alumno no es alcanzable por P2P).
+  test_tunel.py lo simula; test_tunel_real.py entra por Internet y solo corre
+  en GitHub Actions (tunel.yml), también en Windows.
 
 templates/dashboard.html ───────────────────────────────────────────
   SPA con JS vanilla + Socket.IO 4.x + Bootstrap 5 + lucide + Geist, con copias LOCALES en static/vendor/
@@ -632,6 +651,7 @@ build_debs.sh ──────────────────────
 | `movil_codigo` / `movil_codigo_anular` | dashboard (equipo del profesor) → servidor | Pedir o cancelar el código del QR |
 | `movil_vinculado` / `moviles` | servidor → dashboard (equipo del profesor) | Dispositivo nuevo / lista de vinculados |
 | `movil_desvincular` | dashboard (equipo del profesor) → servidor | Quitar un dispositivo |
+| `movil_tunel` | dashboard (equipo del profesor) ↔ servidor | Abrir/cerrar el acceso desde otra red `{activo}` / su estado `{estado, url?, progreso?, error?}` |
 | `movil_visible` | móvil → servidor | Pausar las miniaturas con la página oculta |
 | `compartir_estado` | servidor → dashboards/móviles | Si se comparte la pantalla del profesor y desde dónde |
 | `parar_compartir` / `detener_compartir` | dashboard/móvil → servidor → dashboard | Parar lo que se comparte desde otro sitio |
@@ -744,7 +764,7 @@ Esto garantiza que `dist/vigia-server_1.2.4_amd64.deb` y `dist/vigia-client_1.2.
 
 | Archivo/componente modificado | Paquete a regenerar |
 |---|---|
-| `server.py`, `movil.py`, `vigia-launcher.py`, `templates/`, `static/`, `instalar_servidor.sh`, `img/` | `vigia-server_1.2.4_amd64.deb` |
+| `server.py`, `movil.py`, `tunel.py`, `vigia-launcher.py`, `templates/`, `static/`, `instalar_servidor.sh`, `img/` | `vigia-server_1.2.4_amd64.deb` |
 | `client.py`, `vigia_overlay.py`, `vigia_input.py`, `vigia_ui.py`, `ui/`, `instalar_cliente.sh` | `vigia-client_1.2.4_all.deb` |
 | `platform_utils.py`, `screen_capture.py`, `kwin_info.py`, `pipewire_capture.py` o cualquier cambio global | **Ambos** paquetes |
 

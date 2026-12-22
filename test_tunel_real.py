@@ -143,7 +143,7 @@ def main():
             assert pedir('/movil')[0] != 200, 'sigue abierto'
         except urllib.error.URLError:
             pass
-        print('PASS: al cerrarlo no queda nada abierto')
+        print('PASS: al cerrarlo no queda nada abierto', flush=True)
     finally:
         server._tunel.parar(avisar=False)
         for c in (panel, ana):

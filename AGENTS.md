@@ -55,9 +55,9 @@ templates/dashboard.html
   Incluye terminal remota, gestión de mensajes con adjuntos,
   clipboard remoto y pizarra/overlay de dibujo.
 
-movil.py + templates/movil.html + static/movil.{js,css} + docs/
+movil.py + tunel.py + templates/movil.html + static/movil.{js,css} + docs/
   Control desde el móvil: vinculación por QR, página táctil y lector de QR
-  (docs/, GitHub Pages). Detalles y reglas de acceso en CLAUDE.md.
+  (docs/, GitHub Pages). tunel.py: acceso desde otra red. Detalles y reglas de acceso en CLAUDE.md.
 
 client.py
   Socket.IO client + mss + Tkinter (ventanas flotantes).
